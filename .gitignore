@@ -51,3 +51,5 @@ app.*.map.json
 backend/xpay_worker/.dev.vars
 backend/xpay_worker/node_modules/
 backend/xpay_worker/.wrangler/
+
+demo_video/edit/
