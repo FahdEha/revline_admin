@@ -1,0 +1,99 @@
+- generic [ref=f2e2]:
+  - generic:
+    - generic:
+      - button "Submit"
+      - textbox "e.g. Delta Auto Parts": QA-TEST Delta Parts Supplier
+    - generic:
+      - button "Submit"
+      - textbox "Cairo"
+    - generic:
+      - button "Submit"
+      - textbox "Full name": QA Supplier Contact
+    - generic:
+      - button "Submit"
+      - textbox "+20 100 000 0000": "01000000002"
+    - generic:
+      - button "Submit"
+      - textbox "orders@supplier.com": qa-supplier@example.com
+    - generic:
+      - button "Submit"
+      - textbox "0": "2500"
+    - generic:
+      - button "Submit"
+      - textbox "e.g. Delta Auto Parts": qa-test delta parts supplier
+    - generic:
+      - button "Submit"
+      - textbox "e.g. Delta Auto Parts": qa-test delta parts supplier
+    - generic:
+      - button "Submit"
+      - textbox "e.g. Mobil 1 5W-30 Synthetic": QA-TEST Engine Oil 5W-30
+    - generic:
+      - button "Submit"
+      - textbox "e.g. Mobil": QATestBrand
+    - generic:
+      - button "Submit"
+      - textbox "0": "200"
+    - generic:
+      - button "Submit"
+      - textbox "0": "150"
+    - generic:
+      - button "Submit"
+      - textbox "0": "280"
+    - generic:
+      - button "Submit"
+      - textbox "0": "20"
+    - generic:
+      - button "Submit"
+      - textbox "0": "5"
+    - generic:
+      - button "Submit"
+      - textbox "Used for the level bar and suggested orders": "50"
+    - generic:
+      - button "Submit"
+      - textbox "e.g. Rack A-4": Rack A-1
+    - generic:
+      - button "Submit"
+      - textbox "e.g. Mobil 1 5W-30 Synthetic": QA-TEST Front Brake Pads
+    - generic:
+      - button "Submit"
+      - textbox "e.g. Mobil": QATestBrand
+    - generic:
+      - button "Submit"
+      - textbox "0": "500"
+    - generic:
+      - button "Submit"
+      - textbox "0": "750"
+    - generic:
+      - button "Submit"
+      - textbox "0": "3"
+    - generic:
+      - button "Submit"
+      - textbox "Used for the level bar and suggested orders": "20"
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - generic:
+            - group:
+              - generic [ref=f2e307]:
+                - generic [active]: Update stock
+              - generic [ref=f2e308]: QA-TEST Front Brake Pads
+              - button [ref=f2e309]
+              - button "Restock" [ref=f2e310]
+              - button "Used / sold" [ref=f2e311]
+              - button "Damaged / waste" [ref=f2e312]
+              - button "Returned to stock" [ref=f2e313]
+              - button "Count correction" [ref=f2e314]
+              - generic [ref=f2e315]: QUANTITY (SET)
+              - button [ref=f2e316]
+              - textbox [ref=f2e318]
+              - button [ref=f2e319]
+              - generic [ref=f2e320]: 3 set
+              - generic [ref=f2e321]: 4 set
+              - generic [ref=f2e322]: "+1"
+              - generic [ref=f2e323]: REFERENCE
+              - generic [ref=f2e324]: NOTE (OPTIONAL)
+              - textbox "JO-0001, PO-0003…" [ref=f2e326]
+              - textbox "Reason or remark" [ref=f2e328]
+              - button "Cancel" [ref=f2e329]
+              - button "Save" [ref=f2e330]

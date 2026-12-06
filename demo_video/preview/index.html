@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>REVLINE Watch Demo — preview</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0C0A0B; color: #F2E8D8; font: 15px/1.5 Inter, system-ui, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  p.sub { margin: 0 0 18px; color: rgba(242,232,216,.6); }
+  video { width: 100%; border-radius: 16px; background: #000; display: block; }
+  video::cue { background: rgba(12,10,11,.78); color: #F2E8D8; font-size: 22px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 22px; align-items: center; }
+  button { background: rgba(242,232,216,.07); color: #F2E8D8; border: 1px solid rgba(242,232,216,.16); border-radius: 999px; padding: 8px 14px; font: inherit; cursor: pointer; }
+  button.on { background: #7A1023; border-color: #D9163B; }
+  .sep { width: 1px; height: 22px; background: rgba(242,232,216,.18); margin: 0 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid rgba(242,232,216,.08); vertical-align: top; }
+  th { color: rgba(242,232,216,.55); font-weight: 500; }
+  td.ar { direction: rtl; text-align: right; font-family: Cairo, 'Segoe UI', sans-serif; }
+  td.t { white-space: nowrap; color: #FF758F; font-family: ui-monospace, monospace; cursor: pointer; }
+  tr.ch td { color: #FF758F; font-weight: 600; padding-top: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>REVLINE Admin — Watch Demo (preview for approval)</h1>
+  <p class="sub">75 s · 1920×1080 H.264 · no voiceover · English and Egyptian-Arabic WebVTT subtitles.</p>
+  <video id="v" controls preload="metadata" poster="watch-demo-poster.jpg" playsinline>
+    <source src="watch-demo.mp4" type="video/mp4">
+    <track kind="subtitles" src="watch-demo.en.vtt" srclang="en" label="English" default>
+    <track kind="subtitles" src="watch-demo.ar.vtt" srclang="ar" label="العربية">
+  </video>
+  <div class="bar" id="bar"></div>
+  <table><thead><tr><th>Time</th><th>English</th><th>Egyptian Arabic</th></tr></thead><tbody id="rows"></tbody></table>
+</main>
+<script>
+const v = document.getElementById('v'), bar = document.getElementById('bar'), rows = document.getElementById('rows');
+const parse = (txt) => txt.replace(/\r/g, '').split('\n\n').map(b => b.split('\n')).filter(l => l.some(x => x.includes('-->')))
+  .map(l => { const i = l.findIndex(x => x.includes('-->')); const [a, b] = l[i].split(' --> ').map(t => { const [h, m, s] = t.split(':'); return +h * 3600 + +m * 60 + +s; }); return { a, b, text: l.slice(i + 1).join(' ') }; });
+const fmt = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+const setLang = (lang) => { for (const t of v.textTracks) t.mode = t.language === lang ? 'showing' : 'disabled'; document.querySelectorAll('[data-lang]').forEach(b => b.classList.toggle('on', b.dataset.lang === lang)); };
+Promise.all(['watch-demo.chapters.vtt', 'watch-demo.en.vtt', 'watch-demo.ar.vtt'].map(f => fetch(f).then(r => r.text()).then(parse))).then(([ch, en, ar]) => {
+  ch.forEach((c, i) => { const b = document.createElement('button'); b.textContent = `${String(i + 1).padStart(2, '0')} · ${c.text}`; b.onclick = () => { v.currentTime = c.a; v.play(); }; bar.appendChild(b); });
+  bar.insertAdjacentHTML('beforeend', '<span class="sep"></span><button data-lang="en">CC English</button><button data-lang="ar">CC العربية</button><button data-lang="off">CC off</button>');
+  bar.querySelectorAll('[data-lang]').forEach(b => b.onclick = () => setLang(b.dataset.lang));
+  setLang('en');
+  let ci = 0;
+  en.forEach((c, i) => {
+    while (ci < ch.length && ch[ci].a <= c.a) { rows.insertAdjacentHTML('beforeend', `<tr class="ch"><td colspan="3">Chapter ${String(ci + 1).padStart(2, '0')} · ${ch[ci].text} (${fmt(ch[ci].a)})</td></tr>`); ci++; }
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td class="t">${fmt(c.a)}–${fmt(c.b)}</td><td></td><td class="ar"></td>`;
+    tr.children[1].textContent = c.text; tr.children[2].textContent = ar[i].text;
+    tr.children[0].onclick = () => { v.currentTime = c.a; v.play(); };
+    rows.appendChild(tr);
+  });
+});
+</script>
+</body>
+</html>

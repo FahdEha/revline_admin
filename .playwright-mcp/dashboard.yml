@@ -1,0 +1,109 @@
+- generic [ref=e3]:
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - generic:
+            - group "Revline Console System Online All systems are running smoothly R Revline 02:38 Thu Trial 2 days left Everything is unlocked during your trial. Pick a plan before it ends to avoid interruption." [active]:
+              - button "QT QA Tester" [ref=e198]
+              - button "Search or jump to… ⌘K" [ref=e199]
+              - button "Switch branch Main branch" [ref=e200]
+              - button "Notifications" [ref=e201]
+              - button "Live board" [ref=e202]
+              - button "التبديل إلى العربية AR" [ref=e203]
+              - button "Choose Plan" [ref=e204]
+              - generic:
+                - group:
+                  - button "Live Status Live" [ref=e205]
+                  - button "Dashboard" [ref=e206]
+                  - generic [ref=e208]: OPERATIONS
+                  - button "Appointments" [ref=e209]
+                  - button "Customers" [ref=e210]
+                  - button "Vehicles" [ref=e211]
+                  - button "Job orders" [ref=e212]
+                  - button "Inventory" [ref=e213]
+                  - button "Suppliers" [ref=e214]
+                  - generic [ref=e216]: REVENUE
+                  - button "Invoices" [ref=e217]
+                  - button "Loyalty" [ref=e218]
+                  - button "Notifications" [ref=e219]
+                  - generic [ref=e221]: INTELLIGENCE
+                  - button "Reports" [ref=e222]
+              - button "Collapse" [ref=e223]
+              - button "R Trial Plan Trial ends in 2d Choose a plan" [ref=e224]
+              - button "Settings" [ref=e225]
+              - button "Log out" [ref=e226]
+              - generic:
+                - generic:
+                  - group:
+                    - generic [ref=e228]: 3 Dec 2026 · 2:38 AM
+                    - generic [ref=e229]: GOOD MORNING, QA
+                    - generic [ref=e230]: QA Test Garage
+                    - generic [ref=e231]: Trial · 3d
+                    - button "New appointment" [ref=e232]
+                    - button "Live board" [ref=e233]
+                    - generic [ref=e234]: Updated just now
+                    - generic [ref=e235]: Code QAXXX-F2MD · 0 vehicles on the floor
+                    - generic [ref=e236]: REVENUE · 7 DAYS
+                    - generic [ref=e237]: TODAY'S APPOINTMENTS
+                    - generic [ref=e238]: 0.0%
+                    - generic [ref=e239]: "0"
+                    - generic [ref=e240]: EGP
+                    - generic [ref=e241]: 0.0%
+                    - generic [ref=e242]: vs last wk
+                    - generic [ref=e243]: Revenue
+                    - generic [ref=e244]: Jobs
+                    - generic [ref=e245]: "0"
+                    - generic [ref=e246]: Monthly goal
+                    - generic [ref=e247]: 0 / 800.0K EGP (0.0%)
+                    - progressbar "0" [ref=e248]
+                    - generic [ref=e249]: 0 waiting for approval
+                    - generic [ref=e250]: ACTIVE VEHICLES
+                    - generic [ref=e251]: 0.0%
+                    - generic [ref=e252]: No completed jobs yet
+                    - generic [ref=e253]: "0"
+                    - generic [ref=e254]: Revenue appears here as soon as a job is closed.
+                    - generic [ref=e255]: 0 ready for pickup
+                    - generic [ref=e256]: MONTHLY REVENUE
+                    - generic [ref=e257]: 0.0%
+                    - generic [ref=e258]: "0"
+                    - generic [ref=e259]: EGP
+                    - generic [ref=e260]: Target 800.0K · 0.0% reached
+                    - generic [ref=e261]: NEW CUSTOMERS
+                    - generic [ref=e262]: 0.0%
+                    - generic [ref=e263]: "0"
+                    - generic [ref=e264]: From code QAXXX-F2MD
+                    - generic [ref=e265]: ON THE FLOOR
+                    - generic [ref=e266]: 0 vehicles
+                    - generic [ref=e267]: BRANCH COMPARISON
+                    - generic [ref=e268]: Dec
+                    - generic [ref=e269]: Check-in & Inspection
+                    - generic [ref=e270]: "0"
+                    - generic [ref=e271]: cars
+                    - generic [ref=e272]: In Service Bay
+                    - generic [ref=e273]: "0"
+                    - generic [ref=e274]: cars
+                    - generic [ref=e275]: Waiting Parts
+                    - generic [ref=e276]: "0"
+                    - generic [ref=e277]: cars
+                    - generic [ref=e278]: Quality & Ready
+                    - generic [ref=e279]: "0"
+                    - generic [ref=e280]: cars
+                    - generic [ref=e281]: Other Active
+                    - generic [ref=e282]: "0"
+                    - generic [ref=e283]: cars
+                    - generic [ref=e284]: No branch revenue yet
+                    - generic [ref=e285]: Revenue appears when a booking is completed.
+                    - generic [ref=e286]: SERVICE MIX
+                    - generic [ref=e287]: 0 jobs this month
+                    - generic [ref=e288]: TODAY
+                    - generic [ref=e289]: 0 bookings
+                    - generic [ref=e290]: No services yet
+                    - generic [ref=e291]: No bookings today
+                    - generic [ref=e292]: Distribution appears after the first booking.
+                    - generic [ref=e293]: The floor is quiet — a good day for training.
+                    - button "Open schedule" [ref=e294]
+                    - generic [ref=e295]: ACTIVITY
+                    - generic [ref=e296]: live
+                    - generic [ref=e297]: No activity yet
+                    - generic [ref=e298]: Booking events will appear here.

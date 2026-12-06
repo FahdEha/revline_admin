@@ -1,0 +1,38 @@
+{
+  "flutter": {
+    "platforms": {
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "digital-garage-flutter",
+          "configurations": {
+            "web": "1:318017234031:web:5749885ae679a3c4c2d99a",
+            "windows": "1:318017234031:web:48ddfefcb0854dc2c2d99a"
+          }
+        }
+      }
+    }
+  },
+  "hosting": {
+    "target": "revline",
+    "public": "hosting_bundle",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "/console",
+        "destination": "/console/index.html"
+      },
+      {
+        "source": "/console/**",
+        "destination": "/console/index.html"
+      },
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  }
+}

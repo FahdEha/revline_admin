@@ -1,0 +1,22 @@
+name = "revline-payments"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+# Public (non-secret) configuration.
+[vars]
+FIREBASE_PROJECT_ID = "digital-garage-flutter"
+FIREBASE_DB_URL = "https://digital-garage-flutter-default-rtdb.firebaseio.com"
+XPAY_API_BASE = "https://api.xpay.app"
+# Publishable key: safe for the browser; the console receives it from /v1/billing/catalog and /checkout.
+XPAY_PUBLISHABLE_KEY = "pk_test_j99P97n9qS6U3hnc94kTMy6YAy2XI6P"
+# Where XPay sends the customer back after redirect-based payment methods (hash routing is handled).
+APP_URL = "https://revline.web.app/console"
+ALLOWED_ORIGINS = "https://revline.web.app,https://revline.firebaseapp.com,http://localhost:*,http://127.0.0.1:*"
+# REVLINE plan -> XPay price lookup key.
+PLAN_LOOKUP_KEYS = '{"standard":"standard_monthly","premium":"premium_monthly","enterprise":"enterprise_monthly"}'
+
+# Secrets (never in this file) — set with `npx wrangler secret put <NAME>`:
+#   XPAY_SECRET_KEY            sk_test_... now, sk_live_... after XPay activates the account
+#   XPAY_WEBHOOK_SECRET        whsec_... from the XPay webhook endpoint
+#   FIREBASE_SERVICE_ACCOUNT   full JSON of a Firebase service-account key

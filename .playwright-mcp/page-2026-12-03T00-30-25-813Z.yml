@@ -1,0 +1,50 @@
+- generic [ref=e3]:
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - generic:
+            - button "Revline" [ref=e38]
+            - button "AR" [ref=e39]
+            - button "EN" [ref=e40]
+            - group:
+              - generic [ref=e41]:
+                - generic [active]: Workshop operations suite
+              - generic [ref=e42]: Smarter Garage
+              - generic [ref=e43]: Management
+              - generic [ref=e45]: Create your center
+              - generic [ref=e46]: Step 01 of 02 · Center identity
+              - generic [ref=e47]: Manage your auto repair center with ease. Book appointments, track services and grow your business.
+              - generic [ref=e48]: STEP 01 / 02
+              - generic [ref=e49]: Center name
+              - textbox "Center name" [ref=e51]
+              - generic [ref=e52]: Online
+              - generic [ref=e53]: Appointments
+              - generic [ref=e54]: Workshop
+              - generic [ref=e55]: Management
+              - generic [ref=e56]: Business
+              - generic [ref=e57]: Analytics
+              - generic [ref=e58]: Slogan
+              - button "Get Started Free" [ref=e59]
+              - button "Watch Demo" [ref=e60]
+              - generic [ref=e61]: Owner name
+              - textbox "Slogan" [ref=e63]
+              - textbox [ref=e65]
+              - generic [ref=e66]: Phone
+              - textbox "Phone number" [ref=e68]
+              - generic [ref=e69]: SERVICE CODE PREVIEW
+              - generic [ref=e70]: •
+              - generic [ref=e71]: •
+              - generic [ref=e72]: •
+              - generic [ref=e73]: •
+              - generic [ref=e74]: •
+              - generic [ref=e75]: "-"
+              - generic [ref=e76]: "?"
+              - generic [ref=e77]: "?"
+              - generic [ref=e78]: "?"
+              - generic [ref=e79]: "?"
+              - generic [ref=e80]: Locked once generated from your center name.
+              - button "Continue" [ref=e81]
+              - generic [ref=e82]: Already have a center?
+              - button "Sign in" [ref=e83]
+            - button "Get Started" [ref=e84]

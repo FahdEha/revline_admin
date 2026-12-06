@@ -1,0 +1,15 @@
+{
+  "projects": {
+    "default": "digital-garage-flutter"
+  },
+  "targets": {
+    "digital-garage-flutter": {
+      "hosting": {
+        "revline": [
+          "revline"
+        ]
+      }
+    }
+  },
+  "etags": {}
+}

@@ -1,0 +1,84 @@
+- generic [ref=f2e2]:
+  - generic:
+    - generic:
+      - button "Submit"
+      - textbox "e.g. Delta Auto Parts": QA-TEST Delta Parts Supplier
+    - generic:
+      - button "Submit"
+      - textbox "Cairo"
+    - generic:
+      - button "Submit"
+      - textbox "Full name": QA Supplier Contact
+    - generic:
+      - button "Submit"
+      - textbox "+20 100 000 0000": "01000000002"
+    - generic:
+      - button "Submit"
+      - textbox "orders@supplier.com": qa-supplier@example.com
+    - generic:
+      - button "Submit"
+      - textbox "0": "2500"
+    - generic:
+      - button "Submit"
+      - textbox "e.g. Delta Auto Parts": qa-test delta parts supplier
+    - generic:
+      - button "Submit"
+      - textbox "e.g. Delta Auto Parts": qa-test delta parts supplier
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - generic:
+            - generic [ref=f2e222]:
+              - generic [active]: Add product
+            - generic [ref=f2e223]: What it is and how you find it
+            - button [ref=f2e224]
+            - generic [ref=f2e225]: "1"
+            - generic [ref=f2e226]: Basics
+            - generic [ref=f2e227]: "2"
+            - generic [ref=f2e228]: Pricing
+            - generic [ref=f2e229]: "3"
+            - generic [ref=f2e230]: Sourcing
+            - generic [ref=f2e231]: New product
+            - generic [ref=f2e232]: Live preview
+            - group:
+              - generic [ref=f2e233]: PRODUCT NAME
+              - textbox "e.g. Mobil 1 5W-30 Synthetic" [ref=f2e235]
+              - generic [ref=f2e236]: BRAND
+              - textbox "e.g. Mobil" [ref=f2e238]
+              - generic [ref=f2e239]: CATEGORY
+              - textbox "Pick below or type your own" [ref=f2e241]
+              - button "Engine Oil" [ref=f2e242]
+              - button "Filters" [ref=f2e243]
+              - button "Air Filters" [ref=f2e244]
+              - button "Oil Filters" [ref=f2e245]
+              - button "Brakes" [ref=f2e246]
+              - button "Brake Pads" [ref=f2e247]
+              - button "Brake Discs" [ref=f2e248]
+              - button "Tires" [ref=f2e249]
+              - button "Batteries" [ref=f2e250]
+              - button "Spark Plugs" [ref=f2e251]
+              - button "Fluids & Chemicals" [ref=f2e252]
+              - button "Electrical" [ref=f2e253]
+              - button "Suspension" [ref=f2e254]
+              - button "Body & Paint" [ref=f2e255]
+              - button "Tools" [ref=f2e256]
+              - button "Accessories" [ref=f2e257]
+              - button "Detailing" [ref=f2e258]
+              - generic [ref=f2e259]: UNIT OF MEASURE
+              - button "pcs" [ref=f2e260]
+              - button "L" [ref=f2e261]
+              - button "set" [ref=f2e262]
+              - button "kg" [ref=f2e263]
+              - button "box" [ref=f2e264]
+              - button "m" [ref=f2e265]
+              - generic [ref=f2e266]: SKU
+              - textbox "OIL-0001" [ref=f2e268]
+              - button "Auto" [ref=f2e269]
+              - generic [ref=f2e270]: BARCODE (OPTIONAL)
+              - textbox "Scan or type" [ref=f2e272]
+              - generic [ref=f2e273]: DESCRIPTION (OPTIONAL)
+              - textbox "Specification, viscosity, size…" [ref=f2e275]
+            - button "Cancel" [ref=f2e276]
+            - generic [ref=f2e277]: 1 / 3
+            - button "Continue" [ref=f2e278]

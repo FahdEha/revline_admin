@@ -1,0 +1,11 @@
+import { chromium } from 'playwright';
+const b = await chromium.launch();
+const p = await b.newPage({ viewport: { width: 1600, height: 900 } });
+await p.goto('https://revline.web.app/console/#/register', { waitUntil: 'networkidle' });
+await p.waitForTimeout(4000);
+await p.evaluate(() => document.querySelector('flt-semantics-placeholder')?.click());
+await p.waitForTimeout(1500);
+const els = await p.evaluate(() => [...document.querySelectorAll('flt-semantics [role], flt-semantics input, flt-semantics textarea, flt-semantics-container [aria-label]')].map(e => { const r = e.getBoundingClientRect(); return [e.tagName, e.getAttribute('role'), e.getAttribute('aria-label') || e.textContent?.slice(0,40), Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; }).filter(x => x[5] > 0));
+console.log(p.url()); console.log(els.map(x=>x.join(' | ')).join('\n'));
+await p.screenshot({ path: 'probe-register.png' });
+await b.close();

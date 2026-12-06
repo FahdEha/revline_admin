@@ -1,0 +1,128 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "events": [
+    {
+      "t": 9.547,
+      "type": "chapter",
+      "name": "login"
+    },
+    {
+      "t": 9.547,
+      "type": "hold",
+      "label": "intro",
+      "ms": 1500
+    },
+    {
+      "t": 11.189,
+      "type": "move",
+      "from": {
+        "x": 960,
+        "y": 540
+      },
+      "to": {
+        "x": 1400.5,
+        "y": 295.5
+      },
+      "label": "Email address"
+    },
+    {
+      "t": 11.97,
+      "type": "click",
+      "x": 1400.5,
+      "y": 295.5,
+      "label": "Email address",
+      "rect": [
+        1260,
+        270,
+        281,
+        51
+      ]
+    },
+    {
+      "t": 12.666,
+      "type": "type",
+      "label": "Email address",
+      "text": "demo-atlas-20261204@example.com"
+    },
+    {
+      "t": 23.449,
+      "type": "move",
+      "from": {
+        "x": 1400.5,
+        "y": 295.5
+      },
+      "to": {
+        "x": 1389,
+        "y": 377.5
+      },
+      "label": "Password"
+    },
+    {
+      "t": 25.784,
+      "type": "click",
+      "x": 1389,
+      "y": 377.5,
+      "label": "Password",
+      "rect": [
+        1260,
+        352,
+        258,
+        51
+      ]
+    },
+    {
+      "t": 26.287,
+      "type": "pw-wait-start",
+      "label": "demo account (same as before)"
+    },
+    {
+      "t": 36.248,
+      "type": "pw-wait-end",
+      "label": "demo account (same as before)"
+    },
+    {
+      "t": 36.248,
+      "type": "hold",
+      "label": "review-login",
+      "ms": 600
+    },
+    {
+      "t": 36.88,
+      "type": "move",
+      "from": {
+        "x": 1389,
+        "y": 377.5
+      },
+      "to": {
+        "x": 1384,
+        "y": 487.5
+      },
+      "label": "Sign In"
+    },
+    {
+      "t": 37.59,
+      "type": "click",
+      "x": 1384,
+      "y": 487.5,
+      "label": "Sign In",
+      "rect": [
+        1220,
+        465,
+        328,
+        45
+      ]
+    },
+    {
+      "t": 39.951,
+      "type": "chapter",
+      "name": "dashboard-after-login"
+    },
+    {
+      "t": 39.951,
+      "type": "hold",
+      "label": "dashboard",
+      "ms": 7000
+    }
+  ]
+}

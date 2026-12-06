@@ -1,0 +1,359 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "events": [
+    {
+      "t": 13.371,
+      "type": "chapter",
+      "name": "register-step1"
+    },
+    {
+      "t": 13.371,
+      "type": "hold",
+      "label": "intro",
+      "ms": 1500
+    },
+    {
+      "t": 15.024,
+      "type": "move",
+      "from": {
+        "x": 960,
+        "y": 540
+      },
+      "to": {
+        "x": 1400.5,
+        "y": 323.5
+      },
+      "label": "Center name"
+    },
+    {
+      "t": 16.701,
+      "type": "click",
+      "x": 1400.5,
+      "y": 323.5,
+      "label": "Center name",
+      "rect": [
+        1260,
+        298,
+        281,
+        51
+      ]
+    },
+    {
+      "t": 17.126,
+      "type": "type",
+      "label": "Center name",
+      "text": "Atlas Auto Care"
+    },
+    {
+      "t": 27.161,
+      "type": "hold",
+      "label": "code-preview",
+      "ms": 900
+    },
+    {
+      "t": 28.82,
+      "type": "move",
+      "from": {
+        "x": 1400.5,
+        "y": 323.5
+      },
+      "to": {
+        "x": 1400.5,
+        "y": 402.5
+      },
+      "label": "Slogan"
+    },
+    {
+      "t": 37.652,
+      "type": "click",
+      "x": 1400.5,
+      "y": 402.5,
+      "label": "Slogan",
+      "rect": [
+        1260,
+        377,
+        281,
+        51
+      ]
+    },
+    {
+      "t": 38.213,
+      "type": "type",
+      "label": "Slogan",
+      "text": "Precision service, every time"
+    },
+    {
+      "t": 54.121,
+      "type": "move",
+      "from": {
+        "x": 1400.5,
+        "y": 402.5
+      },
+      "to": {
+        "x": 1400.5,
+        "y": 481.5
+      },
+      "label": "Owner name"
+    },
+    {
+      "t": 66.046,
+      "type": "click",
+      "x": 1400.5,
+      "y": 481.5,
+      "label": "Owner name",
+      "rect": [
+        1260,
+        456,
+        281,
+        51
+      ]
+    },
+    {
+      "t": 66.852,
+      "type": "type",
+      "label": "Owner name",
+      "text": "Omar Hassan"
+    },
+    {
+      "t": 71.458,
+      "type": "move",
+      "from": {
+        "x": 1400.5,
+        "y": 481.5
+      },
+      "to": {
+        "x": 1400.5,
+        "y": 560.5
+      },
+      "label": "Phone"
+    },
+    {
+      "t": 78.355,
+      "type": "click",
+      "x": 1400.5,
+      "y": 560.5,
+      "label": "Phone",
+      "rect": [
+        1260,
+        535,
+        281,
+        51
+      ]
+    },
+    {
+      "t": 78.857,
+      "type": "type",
+      "label": "Phone",
+      "text": "+20 100 000 0000"
+    },
+    {
+      "t": 93.226,
+      "type": "hold",
+      "label": "review-step1",
+      "ms": 1200
+    },
+    {
+      "t": 97.893,
+      "type": "move",
+      "from": {
+        "x": 1400.5,
+        "y": 560.5
+      },
+      "to": {
+        "x": 1384,
+        "y": 745.5
+      },
+      "label": "Continue"
+    },
+    {
+      "t": 118.534,
+      "type": "click",
+      "x": 1384,
+      "y": 745.5,
+      "label": "Continue",
+      "rect": [
+        1220,
+        723,
+        328,
+        45
+      ]
+    },
+    {
+      "t": 122.94,
+      "type": "chapter",
+      "name": "register-step2"
+    },
+    {
+      "t": 124.461,
+      "type": "move",
+      "from": {
+        "x": 1384,
+        "y": 745.5
+      },
+      "to": {
+        "x": 1400.5,
+        "y": 323.5
+      },
+      "label": "Work email"
+    },
+    {
+      "t": 129.016,
+      "type": "click",
+      "x": 1400.5,
+      "y": 323.5,
+      "label": "Work email",
+      "rect": [
+        1260,
+        298,
+        281,
+        51
+      ]
+    },
+    {
+      "t": 129.46,
+      "type": "type",
+      "label": "Work email",
+      "text": "demo-atlas-20261204@example.com"
+    },
+    {
+      "t": 149.155,
+      "type": "move",
+      "from": {
+        "x": 1400.5,
+        "y": 323.5
+      },
+      "to": {
+        "x": 1389,
+        "y": 402.5
+      },
+      "label": "Password"
+    },
+    {
+      "t": 163.052,
+      "type": "click",
+      "x": 1389,
+      "y": 402.5,
+      "label": "Password",
+      "rect": [
+        1260,
+        377,
+        258,
+        51
+      ]
+    },
+    {
+      "t": 163.504,
+      "type": "type",
+      "label": "Password",
+      "text": "••••••••"
+    },
+    {
+      "t": 174.666,
+      "type": "move",
+      "from": {
+        "x": 1389,
+        "y": 402.5
+      },
+      "to": {
+        "x": 1400.5,
+        "y": 481.5
+      },
+      "label": "Address"
+    },
+    {
+      "t": 184.298,
+      "type": "click",
+      "x": 1400.5,
+      "y": 481.5,
+      "label": "Address",
+      "rect": [
+        1260,
+        456,
+        281,
+        51
+      ]
+    },
+    {
+      "t": 184.709,
+      "type": "type",
+      "label": "Address",
+      "text": "Nasr City, Cairo"
+    },
+    {
+      "t": 192.753,
+      "type": "hold",
+      "label": "review-step2",
+      "ms": 1200
+    },
+    {
+      "t": 194.292,
+      "type": "move",
+      "from": {
+        "x": 1400.5,
+        "y": 481.5
+      },
+      "to": {
+        "x": 1426.401611328125,
+        "y": 593.5
+      },
+      "label": "Create Center"
+    },
+    {
+      "t": 201.933,
+      "type": "click",
+      "x": 1426.401611328125,
+      "y": 593.5,
+      "label": "Create Center",
+      "rect": [
+        1304.815673828125,
+        571,
+        243.171875,
+        45
+      ]
+    },
+    {
+      "t": 202.338,
+      "type": "chapter",
+      "name": "service-code"
+    },
+    {
+      "t": 208.95,
+      "type": "hold",
+      "label": "code-locked",
+      "ms": 1500
+    },
+    {
+      "t": 210.598,
+      "type": "move",
+      "from": {
+        "x": 1426.401611328125,
+        "y": 593.5
+      },
+      "to": {
+        "x": 1384,
+        "y": 561
+      },
+      "label": "Confirm & Open Console (hover only)"
+    },
+    {
+      "t": 215.277,
+      "type": "hover",
+      "x": 1384,
+      "y": 561,
+      "label": "Confirm & Open Console",
+      "rect": [
+        1220,
+        538.5,
+        328,
+        45
+      ]
+    },
+    {
+      "t": 215.277,
+      "type": "hold",
+      "label": "confirm-hover",
+      "ms": 3500
+    }
+  ]
+}

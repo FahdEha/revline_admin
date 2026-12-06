@@ -1,0 +1,37 @@
+- generic [ref=f3e2]:
+  - generic:
+    - generic:
+      - button "Submit"
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - generic:
+            - button "Revline" [ref=f3e60]
+            - button "AR" [ref=f3e61]
+            - button "EN" [ref=f3e62]
+            - group:
+              - generic [ref=f3e63]: Workshop operations suite
+              - generic [ref=f3e64]: Smarter Garage
+              - generic [ref=f3e65]: Management
+              - generic [ref=f3e67]: Welcome back
+              - generic [ref=f3e68]: Sign in to your account to continue
+              - generic [ref=f3e69]: Manage your auto repair center with ease. Book appointments, track services and grow your business.
+              - generic [ref=f3e70]: Email address
+              - textbox "Email address" [ref=f3e72]: qa-test-20261203@example.com
+              - generic [ref=f3e73]: Password
+              - generic [ref=f3e74]: Online
+              - generic [ref=f3e75]: Appointments
+              - generic [ref=f3e76]: Workshop
+              - generic [ref=f3e77]: Management
+              - generic [ref=f3e78]: Business
+              - generic [ref=f3e79]: Analytics
+              - textbox "Password" [active] [ref=f3e81]
+              - button [ref=f3e82]
+              - button "Get Started Free" [ref=f3e83]
+              - button "Watch Demo" [ref=f3e84]
+              - button "Forgot password?" [ref=f3e85]
+              - button "Sign In" [ref=f3e86]
+              - generic [ref=f3e87]: Don't have an account?
+              - button "Create account" [ref=f3e88]
+            - button "Get Started" [ref=f3e89]

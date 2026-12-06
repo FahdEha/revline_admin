@@ -1,0 +1,38 @@
+- generic [active] [ref=e3] [cursor=pointer]:
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - generic:
+            - button "Revline" [ref=e118]
+            - button "AR" [ref=e119]
+            - button "EN" [ref=e120]
+            - group:
+              - generic [ref=e121]: Workshop operations suite
+              - generic [ref=e122]: Smarter Garage
+              - generic [ref=e123]: Management
+              - generic [ref=e125]: Account details
+              - generic [ref=e126]: Step 02 of 02 · Credentials & location
+              - generic [ref=e127]: Manage your auto repair center with ease. Book appointments, track services and grow your business.
+              - generic [ref=e166]: STEP 02 / 02
+              - generic [ref=e167]: Work email
+              - textbox "Work email" [ref=e169]
+              - generic [ref=e132]: Online
+              - generic [ref=e133]: Appointments
+              - generic [ref=e134]: Workshop
+              - generic [ref=e135]: Management
+              - generic [ref=e136]: Business
+              - generic [ref=e137]: Analytics
+              - generic [ref=e170]: Password
+              - button "Get Started Free" [ref=e139]
+              - button "Watch Demo" [ref=e140]
+              - generic [ref=e171]: Address
+              - textbox "Password (min 6 chars)" [ref=e173]
+              - button [ref=e174]
+              - textbox "Address" [ref=e176]
+              - generic [ref=e177]: Your trial includes 1 branch. Add more with Premium or Enterprise.
+              - button "Back" [ref=e178]
+              - button "Create Center" [ref=e179]
+              - generic [ref=e162]: Already have a center?
+              - button "Sign in" [ref=e163]
+            - button "Get Started" [ref=e164]

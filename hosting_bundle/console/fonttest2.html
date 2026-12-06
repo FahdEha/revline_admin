@@ -1,0 +1,12 @@
+<!doctype html><html><head><base href="/">
+<script type="module">
+const style = document.createElement('style');
+style.textContent = `
+  @font-face{font-family:'OtoMono';src:url('../assets/assets/fonts/JetBrainsMono-Medium.ttf') format('truetype');font-display:swap}
+  @font-face{font-family:'OtoSans';src:url('../assets/assets/fonts/Sora-SemiBold.ttf') format('truetype');font-display:swap}
+`;
+document.head.appendChild(style);
+window.__r = [];
+document.fonts.load("11px 'OtoSans'").then(()=>window.__r.push('sans ok'), e=>window.__r.push('sans '+e.name));
+document.fonts.load("9px 'OtoMono'").then(()=>window.__r.push('mono ok'), e=>window.__r.push('mono '+e.name));
+</script></head><body>hi</body></html>

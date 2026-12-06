@@ -1,0 +1,94 @@
+- generic [ref=f2e2] [cursor=pointer]:
+  - generic:
+    - generic:
+      - button "Submit"
+      - textbox "e.g. Delta Auto Parts": QA-TEST Delta Parts Supplier
+    - generic:
+      - button "Submit"
+      - textbox "Cairo"
+    - generic:
+      - button "Submit"
+      - textbox "Full name": QA Supplier Contact
+    - generic:
+      - button "Submit"
+      - textbox "+20 100 000 0000": "01000000002"
+    - generic:
+      - button "Submit"
+      - textbox "orders@supplier.com": qa-supplier@example.com
+    - generic:
+      - button "Submit"
+      - textbox "0": "2500"
+    - generic:
+      - button "Submit"
+      - textbox "e.g. Delta Auto Parts": qa-test delta parts supplier
+    - generic:
+      - button "Submit"
+      - textbox "e.g. Delta Auto Parts": qa-test delta parts supplier
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - generic:
+            - group "Revline Console System Online All systems are running smoothly R Revline 02:51 Thu Trial 2 days left Everything is unlocked during your trial. Pick a plan before it ends to avoid interruption.":
+              - button "QT QA Tester" [ref=f2e162]
+              - button "Search or jump to… ⌘K" [ref=f2e163]
+              - button "Switch branch Main branch" [ref=f2e164]
+              - button "Notifications" [ref=f2e165]
+              - button "Live board" [ref=f2e166]
+              - button "التبديل إلى العربية AR" [ref=f2e167]
+              - button "Choose Plan" [ref=f2e168]
+              - generic:
+                - group:
+                  - button "Live Status Live" [ref=f2e169]
+                  - button "Dashboard" [ref=f2e170]
+                  - generic [ref=f2e172]: OPERATIONS
+                  - button "Appointments" [ref=f2e173]
+                  - button "Customers" [ref=f2e174]
+                  - button "Vehicles" [ref=f2e175]
+                  - button "Job orders" [ref=f2e176]
+                  - button "Inventory" [ref=f2e177]
+                  - button "Suppliers" [ref=f2e178]
+                  - generic [ref=f2e180]: REVENUE
+                  - button "Invoices" [ref=f2e181]
+                  - button "Loyalty" [ref=f2e182]
+                  - button "Notifications" [ref=f2e183]
+                  - generic [ref=f2e185]: INTELLIGENCE
+                  - button "Reports" [ref=f2e186]
+              - button "Collapse" [ref=f2e187]
+              - button "R Trial Plan Trial ends in 2d Choose a plan" [ref=f2e188]
+              - button "Settings" [ref=f2e189]
+              - button "Log out" [ref=f2e190]
+              - generic:
+                - generic:
+                  - group:
+                    - generic [ref=f2e192]:
+                      - generic [active]: Inventory
+                    - generic [ref=f2e193]: Track your stock and manage products efficiently · 0 items · EGP 0 · 0 alerts
+                    - button "Export CSV" [ref=f2e194]
+                    - button "Add product" [ref=f2e195]
+                    - generic [ref=f2e196]: Inventory Value
+                    - generic [ref=f2e197]: Products
+                    - generic [ref=f2e198]: Needs Attention
+                    - generic [ref=f2e199]: Potential Profit
+                    - generic [ref=f2e200]: EGP 0
+                    - generic [ref=f2e201]: "0"
+                    - generic [ref=f2e202]: "0"
+                    - generic [ref=f2e203]: EGP 0
+                    - generic [ref=f2e204]: ↑ +0.0% vs last month
+                    - generic [ref=f2e205]: ↑ +0 new
+                    - generic [ref=f2e206]: 0 out · 0 low stock
+                    - generic [ref=f2e207]: ↑ +0.0% margin
+                    - generic [ref=f2e208]: Your shelves are empty
+                    - generic [ref=f2e209]: Add your first product to start tracking stock.
+                    - textbox "Search name, SKU, brand, vehicle…" [ref=f2e211]
+                    - button "All 0" [ref=f2e212]
+                    - button "All Suppliers" [ref=f2e213]
+                    - 'button "Sort: Name" [ref=f2e214]'
+                    - button "Favorites (0)" [ref=f2e215]
+                    - button [ref=f2e216]
+                    - button [ref=f2e217]
+                    - group:
+                      - button "All Categories" [ref=f2e218]
+                    - generic [ref=f2e219]: No products yet
+                    - generic [ref=f2e220]: Add the parts, fluids and supplies your workshop uses to track stock and reorder from suppliers.
+                    - button "Add product" [ref=f2e221]

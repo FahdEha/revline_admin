@@ -1,0 +1,27 @@
+- generic [ref=f1e2]:
+  - generic:
+    - generic:
+      - button "Submit"
+      - textbox "Search location, city, code…"
+    - generic:
+      - button "Submit"
+      - textbox "Search location, city, code…"
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - generic:
+            - generic [ref=f1e124]:
+              - generic [active]: Set up main branch
+            - generic [ref=f1e125]: Step 1 of 5
+            - button [ref=f1e126]
+            - group:
+              - generic [ref=f1e127]: Identity
+              - generic [ref=f1e128]: Name your branch and who runs it.
+              - generic [ref=f1e129]: Branch name
+              - textbox [ref=f1e131]
+              - generic [ref=f1e132]: Branch manager
+              - generic [ref=f1e133]: Manager phone (optional)
+              - textbox [ref=f1e135]
+              - textbox "+20 100 000 0000" [ref=f1e137]
+            - button "Continue" [ref=f1e138]

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Revline · stage test</title>
+<style>
+  html,body{margin:0;height:100%;background:#07080a;overflow:hidden}
+  #stage{position:absolute;inset:0}
+  #hud{position:fixed;left:20px;bottom:20px;z-index:5;color:#d9a76a;font:12px ui-monospace,monospace}
+  input{width:320px}
+</style>
+<script type="importmap">
+{"imports":{"three":"./three.module.js","three/addons/":"./addons/"}}
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<div id="hud">progress <span id="v">0.00</span><br><input id="s" type="range" min="0" max="1" step="0.001" value="0"></div>
+<script type="module">
+  import './car.js';
+  const el = document.getElementById('stage');
+  window.OtoCar.mount(el);
+  const s = document.getElementById('s'), v = document.getElementById('v');
+  s.addEventListener('input', () => { window.OtoCar.setProgress(+s.value); v.textContent = (+s.value).toFixed(2); });
+  window.OtoCar.setProgress(0);
+  window.__p = (p) => { s.value = p; s.dispatchEvent(new Event('input')); };
+</script>
+</body>
+</html>

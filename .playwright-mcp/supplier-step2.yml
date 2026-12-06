@@ -1,0 +1,34 @@
+- generic [ref=f2e2] [cursor=pointer]:
+  - generic:
+    - generic:
+      - button "Submit"
+      - textbox "e.g. Delta Auto Parts": QA-TEST Delta Parts Supplier
+    - generic:
+      - button "Submit"
+      - textbox "Cairo"
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - generic:
+            - generic [ref=f2e67]: Add supplier
+            - generic [ref=f2e118]: Who you deal with day to day
+            - button [ref=f2e69]
+            - generic [ref=f2e71]: Company
+            - generic [ref=f2e72]: "2"
+            - generic [ref=f2e73]: Contact
+            - generic [ref=f2e74]: "3"
+            - generic [ref=f2e75]: Terms
+            - generic [ref=f2e76]: QA-TEST Delta Parts Supplier
+            - generic [ref=f2e77]: Auto Parts · Engine oil, Oil filters · Cairo
+            - group:
+              - generic [ref=f2e120]: CONTACT PERSON
+              - textbox "Full name" [ref=f2e122]
+              - generic [ref=f2e123]: PHONE
+              - textbox "+20 100 000 0000" [ref=f2e125]
+              - generic [ref=f2e126]: EMAIL (OPTIONAL)
+              - textbox "orders@supplier.com" [ref=f2e128]
+              - generic [ref=f2e129]: Phone and email can be copied with one tap from the supplier card and detail panel.
+            - button "Back" [ref=f2e130]
+            - generic [ref=f2e114]: 2 / 3
+            - button "Continue" [active] [ref=f2e115]

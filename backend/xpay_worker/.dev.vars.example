@@ -1,0 +1,3 @@
+XPAY_SECRET_KEY=sk_test_xxx
+XPAY_WEBHOOK_SECRET=whsec_xxx
+FIREBASE_SERVICE_ACCOUNT={"type":"service_account","project_id":"digital-garage-flutter","private_key":"-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n","client_email":"...@digital-garage-flutter.iam.gserviceaccount.com","token_uri":"https://oauth2.googleapis.com/token"}

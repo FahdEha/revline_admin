@@ -1,0 +1,70 @@
+- generic [ref=f2e2] [cursor=pointer]:
+  - generic:
+    - generic:
+      - button "Submit"
+      - textbox "e.g. Delta Auto Parts": QA-TEST Delta Parts Supplier
+    - generic:
+      - button "Submit"
+      - textbox "Cairo"
+    - generic:
+      - button "Submit"
+      - textbox "Full name": QA Supplier Contact
+    - generic:
+      - button "Submit"
+      - textbox "+20 100 000 0000": "01000000002"
+    - generic:
+      - button "Submit"
+      - textbox "orders@supplier.com": qa-supplier@example.com
+    - generic:
+      - button "Submit"
+      - textbox "0": "2500"
+    - generic:
+      - button "Submit"
+      - textbox "e.g. Delta Auto Parts": qa-test delta parts supplier
+    - generic:
+      - button "Submit"
+      - textbox "e.g. Delta Auto Parts": qa-test delta parts supplier
+    - generic:
+      - button "Submit"
+      - textbox "e.g. Mobil 1 5W-30 Synthetic": QA-TEST Engine Oil 5W-30
+    - generic:
+      - button "Submit"
+      - textbox "e.g. Mobil": QATestBrand
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - generic:
+            - generic [ref=f2e222]: Add product
+            - generic [ref=f2e280]: Cost, price and stock levels
+            - button [ref=f2e224]
+            - generic [ref=f2e226]: Basics
+            - generic [ref=f2e227]: "2"
+            - generic [ref=f2e228]: Pricing
+            - generic [ref=f2e229]: "3"
+            - generic [ref=f2e230]: Sourcing
+            - generic [ref=f2e231]: QA-TEST Engine Oil 5W-30
+            - generic [ref=f2e232]: QATestBrand · Engine Oil · ENG-0001
+            - group:
+              - generic [ref=f2e281]: COST PRICE
+              - generic [ref=f2e282]: SELL PRICE
+              - textbox "0" [ref=f2e284]
+              - textbox "0" [ref=f2e286]
+              - generic [ref=f2e287]: MARGIN
+              - generic [ref=f2e288]: 0.0%
+              - generic [ref=f2e289]: Enter a sell price to see your profit.
+              - generic [ref=f2e290]: OPENING STOCK
+              - generic [ref=f2e291]: REORDER POINT
+              - textbox "0" [ref=f2e293]
+              - textbox "0" [ref=f2e295]
+              - button "Alert at 5" [ref=f2e296]
+              - button "Alert at 10" [ref=f2e297]
+              - button "Alert at 20" [ref=f2e298]
+              - button "Alert at 30" [ref=f2e299]
+              - generic [ref=f2e300]: TARGET STOCK (SHELF CAPACITY)
+              - textbox "Used for the level bar and suggested orders" [ref=f2e302]
+              - generic [ref=f2e303]: SHELF / BIN LOCATION
+              - textbox "e.g. Rack A-4" [ref=f2e305]
+            - button "Back" [ref=f2e306]
+            - generic [ref=f2e277]: 2 / 3
+            - button "Continue" [active] [ref=f2e278]

@@ -1,0 +1,405 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "events": [
+    {
+      "t": 10.393,
+      "type": "chapter",
+      "name": "register-step1"
+    },
+    {
+      "t": 10.393,
+      "type": "hold",
+      "label": "intro",
+      "ms": 1500
+    },
+    {
+      "t": 12.492,
+      "type": "move",
+      "from": {
+        "x": 960,
+        "y": 540
+      },
+      "to": {
+        "x": 1400.5,
+        "y": 323.5
+      },
+      "label": "Center name"
+    },
+    {
+      "t": 13.548,
+      "type": "click",
+      "x": 1400.5,
+      "y": 323.5,
+      "label": "Center name",
+      "rect": [
+        1260,
+        298,
+        281,
+        51
+      ]
+    },
+    {
+      "t": 13.974,
+      "type": "type",
+      "label": "Center name",
+      "text": "Atlas Auto Care"
+    },
+    {
+      "t": 19.506,
+      "type": "hold",
+      "label": "code-preview",
+      "ms": 900
+    },
+    {
+      "t": 20.459,
+      "type": "move",
+      "from": {
+        "x": 1400.5,
+        "y": 323.5
+      },
+      "to": {
+        "x": 1400.5,
+        "y": 402.5
+      },
+      "label": "Slogan"
+    },
+    {
+      "t": 21.61,
+      "type": "click",
+      "x": 1400.5,
+      "y": 402.5,
+      "label": "Slogan",
+      "rect": [
+        1260,
+        377,
+        281,
+        51
+      ]
+    },
+    {
+      "t": 23.403,
+      "type": "type",
+      "label": "Slogan",
+      "text": "Precision service, every time"
+    },
+    {
+      "t": 29.764,
+      "type": "move",
+      "from": {
+        "x": 1400.5,
+        "y": 402.5
+      },
+      "to": {
+        "x": 1400.5,
+        "y": 481.5
+      },
+      "label": "Owner name"
+    },
+    {
+      "t": 30.907,
+      "type": "click",
+      "x": 1400.5,
+      "y": 481.5,
+      "label": "Owner name",
+      "rect": [
+        1260,
+        456,
+        281,
+        51
+      ]
+    },
+    {
+      "t": 31.358,
+      "type": "type",
+      "label": "Owner name",
+      "text": "Omar Hassan"
+    },
+    {
+      "t": 33.19,
+      "type": "move",
+      "from": {
+        "x": 1400.5,
+        "y": 481.5
+      },
+      "to": {
+        "x": 1400.5,
+        "y": 560.5
+      },
+      "label": "Phone"
+    },
+    {
+      "t": 36.14,
+      "type": "click",
+      "x": 1400.5,
+      "y": 560.5,
+      "label": "Phone",
+      "rect": [
+        1260,
+        535,
+        281,
+        51
+      ]
+    },
+    {
+      "t": 36.519,
+      "type": "type",
+      "label": "Phone",
+      "text": "+20 100 000 0000"
+    },
+    {
+      "t": 38.535,
+      "type": "hold",
+      "label": "review-step1",
+      "ms": 1200
+    },
+    {
+      "t": 39.777,
+      "type": "move",
+      "from": {
+        "x": 1400.5,
+        "y": 560.5
+      },
+      "to": {
+        "x": 1384,
+        "y": 745.5
+      },
+      "label": "Continue"
+    },
+    {
+      "t": 40.489,
+      "type": "click",
+      "x": 1384,
+      "y": 745.5,
+      "label": "Continue",
+      "rect": [
+        1220,
+        723,
+        328,
+        45
+      ]
+    },
+    {
+      "t": 42.377,
+      "type": "chapter",
+      "name": "register-step2"
+    },
+    {
+      "t": 42.396,
+      "type": "move",
+      "from": {
+        "x": 1384,
+        "y": 745.5
+      },
+      "to": {
+        "x": 1400.5,
+        "y": 323.5
+      },
+      "label": "Work email"
+    },
+    {
+      "t": 43.36,
+      "type": "click",
+      "x": 1400.5,
+      "y": 323.5,
+      "label": "Work email",
+      "rect": [
+        1260,
+        298,
+        281,
+        51
+      ]
+    },
+    {
+      "t": 43.743,
+      "type": "type",
+      "label": "Work email",
+      "text": "demo-atlas-20261204@example.com"
+    },
+    {
+      "t": 46.994,
+      "type": "move",
+      "from": {
+        "x": 1400.5,
+        "y": 323.5
+      },
+      "to": {
+        "x": 1389,
+        "y": 402.5
+      },
+      "label": "Password"
+    },
+    {
+      "t": 47.822,
+      "type": "click",
+      "x": 1389,
+      "y": 402.5,
+      "label": "Password",
+      "rect": [
+        1260,
+        377,
+        258,
+        51
+      ]
+    },
+    {
+      "t": 48.188,
+      "type": "pw-wait-start",
+      "label": "demo account"
+    },
+    {
+      "t": 68.253,
+      "type": "pw-wait-end",
+      "label": "demo account"
+    },
+    {
+      "t": 68.771,
+      "type": "move",
+      "from": {
+        "x": 1389,
+        "y": 402.5
+      },
+      "to": {
+        "x": 1400.5,
+        "y": 481.5
+      },
+      "label": "Address"
+    },
+    {
+      "t": 70.185,
+      "type": "click",
+      "x": 1400.5,
+      "y": 481.5,
+      "label": "Address",
+      "rect": [
+        1260,
+        456,
+        281,
+        51
+      ]
+    },
+    {
+      "t": 70.579,
+      "type": "type",
+      "label": "Address",
+      "text": "Nasr City, Cairo"
+    },
+    {
+      "t": 74.269,
+      "type": "hold",
+      "label": "review-step2",
+      "ms": 1200
+    },
+    {
+      "t": 75.572,
+      "type": "move",
+      "from": {
+        "x": 1400.5,
+        "y": 481.5
+      },
+      "to": {
+        "x": 1426.401611328125,
+        "y": 593.5
+      },
+      "label": "Create Center"
+    },
+    {
+      "t": 76.739,
+      "type": "click",
+      "x": 1426.401611328125,
+      "y": 593.5,
+      "label": "Create Center",
+      "rect": [
+        1304.815673828125,
+        571,
+        243.171875,
+        45
+      ]
+    },
+    {
+      "t": 77.11,
+      "type": "chapter",
+      "name": "service-code"
+    },
+    {
+      "t": 81.223,
+      "type": "hold",
+      "label": "code-locked",
+      "ms": 1500
+    },
+    {
+      "t": 82.75,
+      "type": "move",
+      "from": {
+        "x": 1426.401611328125,
+        "y": 593.5
+      },
+      "to": {
+        "x": 1384,
+        "y": 561
+      },
+      "label": "Confirm & Open Console"
+    },
+    {
+      "t": 83.421,
+      "type": "click",
+      "x": 1384,
+      "y": 561,
+      "label": "Confirm & Open Console",
+      "rect": [
+        1220,
+        538.5,
+        328,
+        45
+      ]
+    },
+    {
+      "t": 90.153,
+      "type": "chapter",
+      "name": "trial-started"
+    },
+    {
+      "t": 91.582,
+      "type": "hold",
+      "label": "trial-screen",
+      "ms": 7000
+    },
+    {
+      "t": 99.57,
+      "type": "move",
+      "from": {
+        "x": 1384,
+        "y": 561
+      },
+      "to": {
+        "x": 1384,
+        "y": 803.5
+      },
+      "label": "Open my dashboard"
+    },
+    {
+      "t": 100.559,
+      "type": "click",
+      "x": 1384,
+      "y": 803.5,
+      "label": "Open my dashboard",
+      "rect": [
+        1220,
+        781,
+        328,
+        45
+      ]
+    },
+    {
+      "t": 101.064,
+      "type": "chapter",
+      "name": "dashboard-after-register"
+    },
+    {
+      "t": 101.064,
+      "type": "hold",
+      "label": "dashboard",
+      "ms": 6000
+    }
+  ]
+}

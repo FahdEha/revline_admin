@@ -1,0 +1,52 @@
+- generic [ref=f2e2]:
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - generic:
+            - generic [ref=f2e67]:
+              - generic [active]: Add supplier
+            - generic [ref=f2e68]: Who they are and what they supply
+            - button [ref=f2e69]
+            - generic [ref=f2e70]: "1"
+            - generic [ref=f2e71]: Company
+            - generic [ref=f2e72]: "2"
+            - generic [ref=f2e73]: Contact
+            - generic [ref=f2e74]: "3"
+            - generic [ref=f2e75]: Terms
+            - generic [ref=f2e76]: New supplier
+            - generic [ref=f2e77]: Live preview
+            - group:
+              - generic [ref=f2e78]: SUPPLIER NAME
+              - textbox "e.g. Delta Auto Parts" [ref=f2e80]
+              - generic [ref=f2e81]: CATEGORY
+              - textbox "Pick below or type your own" [ref=f2e83]
+              - button "Auto Parts" [ref=f2e84]
+              - button "Lubricants & Fluids" [ref=f2e85]
+              - button "Tires" [ref=f2e86]
+              - button "Batteries" [ref=f2e87]
+              - button "Body & Paint" [ref=f2e88]
+              - button "Electronics" [ref=f2e89]
+              - button "Tools & Equipment" [ref=f2e90]
+              - button "Detailing" [ref=f2e91]
+              - button "Accessories" [ref=f2e92]
+              - generic [ref=f2e93]: CITY
+              - generic [ref=f2e94]: ADDRESS (OPTIONAL)
+              - textbox "Cairo" [ref=f2e96]
+              - textbox "Street, district" [ref=f2e98]
+              - generic [ref=f2e99]: WHAT THEY SUPPLY
+              - textbox "Add a product and press enter" [ref=f2e101]
+              - button "Add" [ref=f2e102]
+              - button "Engine oil" [ref=f2e103]
+              - button "Oil filters" [ref=f2e104]
+              - button "Air filters" [ref=f2e105]
+              - button "Brake pads" [ref=f2e106]
+              - button "Brake discs" [ref=f2e107]
+              - button "Spark plugs" [ref=f2e108]
+              - button "Coolant" [ref=f2e109]
+              - button "Batteries" [ref=f2e110]
+              - button "Tires" [ref=f2e111]
+              - button "Wipers" [ref=f2e112]
+            - button "Cancel" [ref=f2e113]
+            - generic [ref=f2e114]: 1 / 3
+            - button "Continue" [ref=f2e115]
