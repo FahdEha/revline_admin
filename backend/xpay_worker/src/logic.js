@@ -12,6 +12,26 @@ export const DEFAULT_LOOKUP_KEYS = {
   enterprise: 'enterprise_monthly',
 };
 
+/** Billing periods sold online. Monthly is the original (default) period. */
+export const PERIODS = ['monthly', 'yearly'];
+
+/** REVLINE plan → XPay yearly price lookup key (overridable with the PLAN_LOOKUP_KEYS_YEARLY var). */
+export const DEFAULT_YEARLY_LOOKUP_KEYS = {
+  standard: 'standard_yearly',
+  premium: 'premium_yearly',
+  enterprise: 'enterprise_yearly',
+};
+
+/** Unknown / missing period → 'monthly', so existing callers keep their behaviour. */
+export function normalizePeriod(p) {
+  return p === 'yearly' ? 'yearly' : 'monthly';
+}
+
+/** Calendar months bought by one payment for [period] (same rule as SubscriptionActions.submitPayment). */
+export function periodMonths(period) {
+  return normalizePeriod(period) === 'yearly' ? 12 : 1;
+}
+
 /**
  * Built-in coupon definitions. The live definition is read from RTDB
  * `platform/coupons/{CODE}` and overrides these field by field, so validity,
@@ -28,8 +48,23 @@ export const DEFAULT_COUPONS = {
     maxRedemptions: 0, // total across all merchants, 0 = unlimited
     perMerchantLimit: 1, // redemptions per merchant
     plans: ['standard', 'premium', 'enterprise'],
+    periods: ['monthly', 'yearly'], // billing periods the coupon applies to
     firstPaymentOnly: false, // true = only merchants with no previous paid subscription payment
     minPayableEgp: 10, // amount left to pay after the discount must be at least this
+  },
+  REVLINE2000: {
+    code: 'REVLINE2000',
+    active: true,
+    amountOffEgp: 2000,
+    currency: 'EGP',
+    startsAt: 0,
+    endsAt: 0,
+    maxRedemptions: 0,
+    perMerchantLimit: 1,
+    plans: ['standard', 'premium', 'enterprise'],
+    periods: ['yearly'], // yearly plans only
+    firstPaymentOnly: false,
+    minPayableEgp: 10,
   },
 };
 
@@ -59,6 +94,12 @@ export function resolveCoupon(code, override) {
   if (typeof plans === 'string') plans = plans.split(',');
   if (plans && typeof plans === 'object' && !Array.isArray(plans)) plans = Object.values(plans);
   merged.plans = Array.isArray(plans) && plans.length ? plans.map((p) => String(p).trim()).filter(Boolean) : [...PLAN_KEYS];
+  // Missing periods = every period (coupons created before yearly billing keep working everywhere).
+  let periods = merged.periods;
+  if (typeof periods === 'string') periods = periods.split(',');
+  if (periods && typeof periods === 'object' && !Array.isArray(periods)) periods = Object.values(periods);
+  periods = Array.isArray(periods) ? periods.map((p) => String(p).trim().toLowerCase()).filter((p) => PERIODS.includes(p)) : [];
+  merged.periods = periods.length ? periods : [...PERIODS];
   return merged;
 }
 
@@ -68,6 +109,7 @@ export function resolveCoupon(code, override) {
  *
  * @param coupon      resolved coupon (resolveCoupon) or null
  * @param ctx.plan    target plan key
+ * @param ctx.period  target billing period ('monthly' when omitted)
  * @param ctx.currency checkout currency
  * @param ctx.due     amount due before the coupon (piasters)
  * @param ctx.now     ms epoch
@@ -82,6 +124,7 @@ export function evaluateCoupon(coupon, ctx) {
   if (coupon.endsAt && ctx.now > coupon.endsAt) return { ok: false, code: 'coupon_expired' };
   if (coupon.currency !== String(ctx.currency || '').toUpperCase()) return { ok: false, code: 'coupon_currency' };
   if (!coupon.plans.includes(ctx.plan)) return { ok: false, code: 'coupon_plan_ineligible' };
+  if (!coupon.periods.includes(normalizePeriod(ctx.period))) return { ok: false, code: 'coupon_period_ineligible' };
   if (coupon.firstPaymentOnly && ctx.hasPaidBefore) return { ok: false, code: 'coupon_first_payment_only' };
   if ((ctx.merchantUses || 0) >= coupon.perMerchantLimit) return { ok: false, code: 'coupon_already_used' };
   if (coupon.maxRedemptions > 0 && (ctx.globalUses || 0) >= coupon.maxRedemptions) {
@@ -156,8 +199,10 @@ export function isPaidLive(sub, now) {
  * Unused value of the current paid period, credited when switching plans —
  * same rule as `_creditFor` in subscription_page.dart, using the XPay price of
  * the current plan. Returns piasters (floored to whole EGP like the app).
+ * For a yearly subscription the real XPay yearly price is used when known,
+ * otherwise the app's rule (10 × monthly).
  */
-export function creditFor(sub, targetPlan, currentPlanMonthlyPiasters, now) {
+export function creditFor(sub, targetPlan, currentPlanMonthlyPiasters, now, currentPlanYearlyPiasters = 0) {
   if (!isPaidLive(sub, now) || sub.plan === targetPlan) return 0;
   if (!currentPlanMonthlyPiasters) return 0;
   const end = sub.periodEnd;
@@ -166,7 +211,7 @@ export function creditFor(sub, targetPlan, currentPlanMonthlyPiasters, now) {
   const start = sub.periodStart;
   const total = start > 0 && end > start ? end - start : (yearly ? 365 : 30) * 86400000;
   const remaining = Math.min(Math.max(end - now, 0), total);
-  const price = yearly ? currentPlanMonthlyPiasters * 10 : currentPlanMonthlyPiasters;
+  const price = yearly ? currentPlanYearlyPiasters || currentPlanMonthlyPiasters * 10 : currentPlanMonthlyPiasters;
   return Math.floor((price * remaining) / total / 100) * 100;
 }
 
@@ -180,11 +225,13 @@ export function buildQuote({ unitAmount, credit = 0, discount = 0 }) {
 }
 
 /**
- * Next subscription values after a verified 1-month payment for [plan].
- * Same-plan live subscriptions are extended from their current end; otherwise
- * a new period starts now (matches SubscriptionActions.submitPayment).
+ * Next subscription values after a verified payment for [plan] and [period]
+ * (monthly = 1 month, yearly = 12 months). Same-plan live subscriptions are
+ * extended from their current end; otherwise a new period starts now
+ * (matches SubscriptionActions.submitPayment).
  */
-export function nextPeriod(base, plan, now, months = 1) {
+export function nextPeriod(base, plan, now, period = 'monthly') {
+  const months = periodMonths(period);
   const live = isPaidLive(base, now) && !base.isTrial;
   const extending = live && base.plan === plan && base.periodEnd > now;
   const start = extending ? base.periodEnd : now;
@@ -192,7 +239,7 @@ export function nextPeriod(base, plan, now, months = 1) {
   return {
     plan,
     active: true,
-    period: 'monthly',
+    period: normalizePeriod(period),
     trialEndsAt: Number(base.trialEndsAt) || 0,
     startedAt: extending ? base.periodStart || now : now,
     renewsAt: end,
@@ -208,13 +255,13 @@ export function nextPeriod(base, plan, now, months = 1) {
  * AND the rollback snapshot (`previous`) both receive the paid period, so the
  * card payment survives whichever way the manual review ends.
  */
-export function subscriptionUpdates(rawSub, plan, now) {
+export function subscriptionUpdates(rawSub, plan, now, period = 'monthly') {
   const cur = readSubscription(rawSub);
-  const visible = nextPeriod(cur, plan, now);
+  const visible = nextPeriod(cur, plan, now, period);
   const u = {
     plan: visible.plan,
     active: true,
-    period: 'monthly',
+    period: visible.period,
     startedAt: visible.startedAt,
     renewsAt: visible.renewsAt,
     cancelAt: 0,
@@ -223,11 +270,11 @@ export function subscriptionUpdates(rawSub, plan, now) {
     updatedAt: now,
   };
   if (cur.provisional && cur.previous) {
-    const prev = nextPeriod(readSubscription(cur.previous), plan, now);
+    const prev = nextPeriod(readSubscription(cur.previous), plan, now, period);
     u.previous = {
       plan: prev.plan,
       active: true,
-      period: 'monthly',
+      period: prev.period,
       trialEndsAt: prev.trialEndsAt,
       startedAt: prev.startedAt,
       renewsAt: prev.renewsAt,

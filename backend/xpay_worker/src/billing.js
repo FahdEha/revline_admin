@@ -15,12 +15,16 @@
 import { HttpError } from './firebase.js';
 import {
   DEFAULT_LOOKUP_KEYS,
+  DEFAULT_YEARLY_LOOKUP_KEYS,
+  PERIODS,
   PLAN_KEYS,
   amountTotalOf,
   buildQuote,
   creditFor,
   evaluateCoupon,
+  isPaidLive,
   normalizeCode,
+  normalizePeriod,
   readSubscription,
   resolveCoupon,
   safeKey,
@@ -32,16 +36,22 @@ import {
 const CATALOG_TTL_MS = 5 * 60 * 1000;
 const CLAIM_TTL_MS = 60 * 1000;
 const SESSION_MINUTES = 30;
-let catalogCache = { at: 0, key: '', plans: null };
+// One cache entry per billing period (monthly / yearly).
+const catalogCache = {};
+const catalogInflight = {}; // concurrent callers share one XPay lookup per period
 
-function lookupKeys(env) {
+/** Plan → XPay lookup key for [period]. Monthly: PLAN_LOOKUP_KEYS; yearly: PLAN_LOOKUP_KEYS_YEARLY. */
+function lookupKeys(env, period = 'monthly') {
+  const yearly = normalizePeriod(period) === 'yearly';
+  const defaults = yearly ? DEFAULT_YEARLY_LOOKUP_KEYS : DEFAULT_LOOKUP_KEYS;
+  const raw = yearly ? env.PLAN_LOOKUP_KEYS_YEARLY : env.PLAN_LOOKUP_KEYS;
   try {
-    const o = env.PLAN_LOOKUP_KEYS ? JSON.parse(env.PLAN_LOOKUP_KEYS) : null;
-    if (o && typeof o === 'object') return { ...DEFAULT_LOOKUP_KEYS, ...o };
+    const o = raw ? JSON.parse(raw) : null;
+    if (o && typeof o === 'object') return { ...defaults, ...o };
   } catch {
     // fall back to defaults
   }
-  return { ...DEFAULT_LOOKUP_KEYS };
+  return { ...defaults };
 }
 
 const rid = () => {
@@ -62,13 +72,24 @@ export class Billing {
   }
 
   // ───────────────────────── Catalog (prices by lookup key) ─────────────────────────
-  async plans() {
+  /** Prices for every plan in [period] ('monthly' by default), read from XPay by lookup key. */
+  async plans(period = 'monthly') {
     if (!this.xpayReady) return null;
-    const keys = lookupKeys(this.env);
+    const per = normalizePeriod(period);
+    const keys = lookupKeys(this.env, per);
     const cacheKey = JSON.stringify(keys);
-    if (catalogCache.plans && catalogCache.key === cacheKey && Date.now() - catalogCache.at < CATALOG_TTL_MS) {
-      return catalogCache.plans;
+    const cached = catalogCache[per];
+    if (cached && cached.plans && cached.key === cacheKey && Date.now() - cached.at < CATALOG_TTL_MS) {
+      return cached.plans;
     }
+    if (catalogInflight[per]) return catalogInflight[per];
+    catalogInflight[per] = this.fetchPlans(per, keys, cacheKey).finally(() => {
+      delete catalogInflight[per];
+    });
+    return catalogInflight[per];
+  }
+
+  async fetchPlans(per, keys, cacheKey) {
     let products = [];
     try {
       products = await this.xpay.products();
@@ -81,20 +102,21 @@ export class Billing {
       try {
         const price = lookupKey ? await this.xpay.priceByLookupKey(lookupKey) : null;
         if (!price) {
-          out[plan] = { key: plan, lookupKey, available: false, error: 'price_not_found' };
+          out[plan] = { key: plan, period: per, lookupKey, available: false, error: 'price_not_found' };
           continue;
         }
         if (!Number.isInteger(price.unitAmount) || price.unitAmount <= 0 || price.type === 'CUSTOM') {
-          out[plan] = { key: plan, lookupKey, available: false, error: 'price_invalid' };
+          out[plan] = { key: plan, period: per, lookupKey, available: false, error: 'price_invalid' };
           continue;
         }
         const product = products.find((p) => p && p.id === price.productId) || null;
         if (product && product.active === false) {
-          out[plan] = { key: plan, lookupKey, available: false, error: 'product_inactive' };
+          out[plan] = { key: plan, period: per, lookupKey, available: false, error: 'product_inactive' };
           continue;
         }
         out[plan] = {
           key: plan,
+          period: per,
           lookupKey,
           available: true,
           priceId: price.id,
@@ -103,15 +125,15 @@ export class Billing {
           productDescription: (product && product.description) || null,
           unitAmount: price.unitAmount,
           currency: String(price.currency || 'EGP').toUpperCase(),
-          interval: 'month',
+          interval: per === 'yearly' ? 'year' : 'month',
         };
       } catch (e) {
-        out[plan] = { key: plan, lookupKey, available: false, error: e.code || 'xpay_error' };
+        out[plan] = { key: plan, period: per, lookupKey, available: false, error: e.code || 'xpay_error' };
       }
     }
     // Only cache a fully successful lookup, so transient errors retry quickly.
     if (Object.values(out).every((p) => p.available || p.error === 'price_not_found' || p.error === 'product_inactive')) {
-      catalogCache = { at: Date.now(), key: cacheKey, plans: out };
+      catalogCache[per] = { at: Date.now(), key: cacheKey, plans: out };
     }
     return out;
   }
@@ -125,6 +147,14 @@ export class Billing {
   async methods() {
     const list = [];
     if (this.xpayReady) {
+      // Yearly is offered online only when XPay has at least one yearly price.
+      let yearly = null;
+      try {
+        yearly = await this.plans('yearly');
+      } catch {
+        yearly = null;
+      }
+      const periods = yearly && Object.values(yearly).some((p) => p && p.available) ? ['monthly', 'yearly'] : ['monthly'];
       // One entry per configured gateway. The exact methods XPay enables on the
       // account (cards, wallets, valU, kiosk…) are rendered live by XPay's
       // Payment Element inside checkout — REVLINE never lists them from memory.
@@ -137,7 +167,7 @@ export class Billing {
         icon: null,
         status: 'available',
         activation: 'instant',
-        periods: ['monthly'],
+        periods,
         livemode: this.xpay.livemode,
       });
     }
@@ -176,8 +206,9 @@ export class Billing {
   }
 
   async catalog(user) {
-    const [plans, methods, rawSub] = await Promise.all([
-      this.plans(),
+    const [plans, yearlyPlans, methods, rawSub] = await Promise.all([
+      this.plans('monthly'),
+      this.plans('yearly'),
       this.methods(),
       this.db.get(`merchants/${user.uid}/subscription`),
     ]);
@@ -192,7 +223,10 @@ export class Billing {
         },
       ],
       currency: 'EGP',
+      // `plans` stays the monthly list (unchanged shape); yearly prices are added alongside.
       plans: plans ? PLAN_KEYS.map((k) => plans[k]) : [],
+      yearlyPlans: yearlyPlans ? PLAN_KEYS.map((k) => yearlyPlans[k]) : [],
+      periods: PERIODS,
       methods,
       subscription: { plan: sub.plan, period: sub.period, state: subscriptionState(sub, Date.now()), provisional: sub.provisional },
     };
@@ -236,18 +270,27 @@ export class Billing {
   }
 
   /** Server-computed quote. `couponCode` is optional; amounts in piasters. */
-  async quote(user, planKey, couponCode) {
+  async quote(user, planKey, couponCode, period = 'monthly') {
     if (!PLAN_KEYS.includes(planKey)) throw new HttpError(400, 'invalid_plan');
+    if (period != null && period !== '' && !PERIODS.includes(period)) throw new HttpError(400, 'invalid_period');
+    const per = normalizePeriod(period);
     if (!this.xpayReady) throw new HttpError(503, 'payments_not_configured');
-    const plans = await this.plans();
-    const p = plans && plans[planKey];
+    const plans = await this.plans('monthly');
+    const target = per === 'yearly' ? await this.plans('yearly') : plans;
+    const p = target && target[planKey];
     if (!p || !p.available) throw new HttpError(409, p ? p.error || 'plan_unavailable' : 'plan_unavailable');
 
     const now = Date.now();
     const rawSub = await this.db.get(`merchants/${user.uid}/subscription`);
     const sub = readSubscription(rawSub);
-    const curPlan = plans[sub.plan];
-    const credit = creditFor(sub, planKey, curPlan && curPlan.available ? curPlan.unitAmount : 0, now);
+    const curPlan = plans && plans[sub.plan];
+    let curYearly = 0;
+    if (sub.period === 'yearly' && isPaidLive(sub, now)) {
+      const yp = await this.plans('yearly').catch(() => null);
+      const y = yp && yp[sub.plan];
+      curYearly = y && y.available ? y.unitAmount : 0;
+    }
+    const credit = creditFor(sub, planKey, curPlan && curPlan.available ? curPlan.unitAmount : 0, now, curYearly);
     let q = buildQuote({ unitAmount: p.unitAmount, credit });
 
     let coupon = null;
@@ -262,6 +305,7 @@ export class Billing {
       ]);
       couponResult = evaluateCoupon(coupon, {
         plan: planKey,
+        period: per,
         currency: p.currency,
         due: q.due,
         now,
@@ -273,6 +317,7 @@ export class Billing {
     }
     return {
       plan: p,
+      period: per,
       sub,
       rawSub,
       quote: { ...q, currency: p.currency },
@@ -290,7 +335,8 @@ export class Billing {
         name: r.plan.productName,
         description: r.plan.productDescription,
         lookupKey: r.plan.lookupKey,
-        interval: 'month',
+        interval: r.period === 'yearly' ? 'year' : 'month',
+        period: r.period || 'monthly',
       },
       quote: r.quote,
       coupon: r.coupon,
@@ -380,14 +426,15 @@ export class Billing {
     if (readSubscription(rawSub0).provisional) throw new HttpError(409, 'manual_payment_under_review');
 
     // Validate first (no side effects), then supersede the merchant's open checkouts.
-    const pre = await this.quote(user, planKey, body.coupon);
+    const period = body.period == null || body.period === '' ? 'monthly' : String(body.period);
+    const pre = await this.quote(user, planKey, body.coupon, period);
     if (pre.coupon && !pre.coupon.valid) throw new HttpError(409, pre.coupon.error || 'coupon_invalid');
     if (pre.quote.total <= 0) throw new HttpError(409, 'no_payment_due');
 
     await this.supersedeOpenSessions(user.uid);
 
     // Re-quote after superseding so limits reflect released reservations.
-    const r = await this.quote(user, planKey, body.coupon);
+    const r = await this.quote(user, planKey, body.coupon, period);
     if (r.coupon && !r.coupon.valid) throw new HttpError(409, r.coupon.error || 'coupon_invalid');
     if (r.quote.total <= 0) throw new HttpError(409, 'no_payment_due');
 
@@ -403,7 +450,7 @@ export class Billing {
           priceData: {
             currency: r.quote.currency,
             unitAmount: r.quote.total,
-            productData: { name: `${r.plan.productName || `Revline ${planKey}`}${code ? ` · ${code}` : ''}` },
+            productData: { name: `${r.plan.productName || `Revline ${planKey}${r.period === 'yearly' ? ' (yearly)' : ''}`}${code ? ` · ${code}` : ''}` },
           },
         };
     const req = {
@@ -413,7 +460,7 @@ export class Billing {
       afterCompletion: { type: 'redirect', redirect: { url: this.returnUrl() } },
       expiresAfterMinutes: SESSION_MINUTES,
       locale: body.locale === 'ar' ? 'ar' : 'en',
-      metadata: { revline_mid: user.uid, revline_plan: planKey, revline_coupon: code || '' },
+      metadata: { revline_mid: user.uid, revline_plan: planKey, revline_period: r.period, revline_coupon: code || '' },
     };
     if (method.type) req.paymentMethodTypes = [method.type];
 
@@ -437,7 +484,7 @@ export class Billing {
       sessionId: sid,
       mid: user.uid,
       plan: planKey,
-      period: 'monthly',
+      period: r.period,
       lookupKey: r.plan.lookupKey,
       priceId: r.plan.priceId,
       productName: r.plan.productName || '',
@@ -562,14 +609,15 @@ export class Billing {
     const invoice = `SUB-${String(n).padStart(4, '0')}`;
 
     const rawSub = await this.db.get(`merchants/${mid}/subscription`);
-    const { updates: subU, period } = subscriptionUpdates(rawSub, rec.plan, now);
+    const recPeriod = normalizePeriod(rec.period); // records created before yearly support are monthly
+    const { updates: subU, period } = subscriptionUpdates(rawSub, rec.plan, now, recPeriod);
     const pid = `xpay_${key}`;
     const pi = session.paymentIntentId || (session.paymentIntent && (session.paymentIntent.id || session.paymentIntent));
     const reference = typeof pi === 'string' && pi ? pi : sid;
     const payment = {
       invoice,
       plan: rec.plan,
-      period: 'monthly',
+      period: recPeriod,
       amount: rec.amount / 100,
       credit: rec.credit / 100,
       method: rec.methodType || 'card',
@@ -596,6 +644,7 @@ export class Billing {
         type: 'payment',
         provider: 'xpay',
         plan: rec.plan,
+        period: recPeriod,
         amount: rec.amount / 100,
         currency: rec.currency,
         coupon: rec.coupon || '',
@@ -627,6 +676,7 @@ export class Billing {
       sessionId: rec.sessionId || null,
       status: rec.status,
       plan: rec.plan,
+      period: normalizePeriod(rec.period),
       productName: rec.productName || null,
       amount: rec.amount,
       price: rec.price,

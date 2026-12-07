@@ -171,12 +171,16 @@ class FakeXPay {
     this.sessions = {};
     this.n = 0;
     this.livemode = false;
+    this.yearly = { standard_yearly: 2000000, premium_yearly: 3500000, enterprise_yearly: 5000000 };
+    this.priceCalls = 0;
   }
   async products() {
     return [{ id: 'prod_p', name: 'Revline Premium', active: true }];
   }
   async priceByLookupKey(k) {
-    const amounts = { standard_monthly: 200000, premium_monthly: 350000, enterprise_monthly: 500000 };
+    this.priceCalls++;
+    const amounts = { standard_monthly: 200000, premium_monthly: 350000, enterprise_monthly: 500000, ...this.yearly };
+    if (!amounts[k]) return null;
     return { id: `price_${k}`, lookupKey: k, unitAmount: amounts[k], currency: 'EGP', type: 'ONE_TIME', active: true, productId: k === 'premium_monthly' ? 'prod_p' : null };
   }
   async createCheckoutSession(body) {
@@ -264,4 +268,185 @@ test('manual payment under review blocks a second (card) checkout; unknown metho
   const { billing } = setup({ plan: 'premium', active: true, renewsAt: NOW + DAY * 30, provisional: true });
   await assert.rejects(billing.createCheckout(USER, { plan: 'premium', method: 'xpay' }), { code: 'manual_payment_under_review' });
   await assert.rejects(billing.createCheckout(USER, { plan: 'premium', method: 'paymob' }), { code: 'method_unavailable' });
+});
+
+// ───────────────────────── Yearly subscriptions ─────────────────────────
+test('yearly period: 12 months for a new subscription, extends the same plan, monthly unchanged', () => {
+  const fresh = subscriptionUpdates({ plan: 'trial', trialEndsAt: NOW + DAY }, 'standard', NOW, 'yearly');
+  assert.equal(fresh.updates.period, 'yearly');
+  assert.equal(fresh.updates.startedAt, NOW);
+  assert.equal(fresh.updates.renewsAt, addMonths(NOW, 12));
+  assert.equal(new Date(fresh.updates.renewsAt).getFullYear(), new Date(NOW).getFullYear() + 1);
+
+  const ext = subscriptionUpdates({ plan: 'premium', active: true, period: 'monthly', startedAt: NOW - 10 * DAY, renewsAt: NOW + 20 * DAY }, 'premium', NOW, 'yearly');
+  assert.equal(ext.period.extending, true);
+  assert.equal(ext.updates.renewsAt, addMonths(NOW + 20 * DAY, 12));
+  assert.equal(ext.updates.startedAt, NOW - 10 * DAY);
+
+  const sw = subscriptionUpdates({ plan: 'standard', active: true, renewsAt: NOW + 20 * DAY }, 'enterprise', NOW, 'yearly');
+  assert.equal(sw.period.extending, false);
+  assert.equal(sw.updates.renewsAt, addMonths(NOW, 12));
+
+  // Default (no period) and explicit monthly are both the original 1-month rule.
+  const m = subscriptionUpdates({ plan: 'trial' }, 'standard', NOW);
+  assert.equal(m.updates.period, 'monthly');
+  assert.equal(m.updates.renewsAt, addMonths(NOW, 1));
+  assert.deepEqual(subscriptionUpdates({ plan: 'trial' }, 'standard', NOW, 'monthly'), m);
+
+  // 29 Feb + 12 months clamps to 28 Feb.
+  const leap = new Date(2028, 1, 29, 10).getTime();
+  assert.equal(new Date(addMonths(leap, 12)).getDate(), 28);
+});
+
+test('credit for a yearly subscription uses the real yearly price when known', () => {
+  const sub = readSubscription({ plan: 'standard', active: true, period: 'yearly', startedAt: NOW - 100 * DAY, renewsAt: NOW + 100 * DAY });
+  assert.equal(creditFor(sub, 'premium', 200000, NOW, 1800000), 900000);
+  assert.equal(creditFor(sub, 'premium', 200000, NOW), 1000000); // fallback: app rule 10 × monthly
+});
+
+test('catalog lists all six prices; yearly offered by the XPay method', async () => {
+  const { billing } = setup();
+  const c = await billing.catalog(USER);
+  assert.deepEqual(c.plans.map((p) => [p.key, p.lookupKey, p.unitAmount, p.period]), [
+    ['standard', 'standard_monthly', 200000, 'monthly'],
+    ['premium', 'premium_monthly', 350000, 'monthly'],
+    ['enterprise', 'enterprise_monthly', 500000, 'monthly'],
+  ]);
+  assert.deepEqual(c.yearlyPlans.map((p) => [p.key, p.lookupKey, p.unitAmount, p.period, p.interval]), [
+    ['standard', 'standard_yearly', 2000000, 'yearly', 'year'],
+    ['premium', 'premium_yearly', 3500000, 'yearly', 'year'],
+    ['enterprise', 'enterprise_yearly', 5000000, 'yearly', 'year'],
+  ]);
+  assert.deepEqual(c.methods.find((m) => m.id === 'xpay').periods, ['monthly', 'yearly']);
+});
+
+test('yearly checkout: XPay yearly price, 12-month activation exactly once, consistent payment record', async () => {
+  const { db, xpay, billing } = setup();
+  const out = await billing.createCheckout(USER, { plan: 'standard', period: 'yearly', method: 'xpay' });
+  assert.equal(out.quote.total, 2000000);
+  assert.equal(out.plan.period, 'yearly');
+  assert.equal(out.plan.interval, 'year');
+  assert.deepEqual(xpay.sessions[out.sessionId].body.lineItems[0], { price: 'price_standard_yearly', quantity: 1 });
+  assert.equal(xpay.sessions[out.sessionId].body.metadata.revline_period, 'yearly');
+  assert.equal((await db.get(`platform/xpaySessions/${out.sessionId}`)).period, 'yearly');
+
+  xpay.pay(out.sessionId);
+  const s1 = await billing.statusForUser(USER, out.sessionId);
+  await billing.handleEvent({ id: 'evt_y', type: 'checkout.session.completed', data: { object: { id: out.sessionId } } });
+  await billing.handleEvent({ id: 'evt_y', type: 'checkout.session.completed', data: { object: { id: out.sessionId } } });
+  await billing.statusForUser(USER, out.sessionId);
+
+  const sub = await db.get('merchants/mid1/subscription');
+  assert.equal(s1.status, 'paid');
+  assert.equal(s1.period, 'yearly');
+  assert.equal(sub.plan, 'standard');
+  assert.equal(sub.period, 'yearly');
+  assert.equal(sub.renewsAt, addMonths(sub.startedAt, 12));
+  assert.equal(s1.periodEnd, sub.renewsAt);
+  const pays = Object.values(await db.get('merchants/mid1/payments'));
+  assert.equal(pays.length, 1);
+  assert.equal(pays[0].period, 'yearly');
+  assert.equal(pays[0].amount, 20000);
+  assert.equal(pays[0].periodEnd, addMonths(pays[0].periodStart, 12));
+  assert.equal(Object.values(await db.get('merchants/mid1/subscriptionEvents'))[0].period, 'yearly');
+});
+
+test('yearly with REVLINE500 and renewal of an active monthly plan extends from its end', async () => {
+  const end = Date.now() + 10 * DAY;
+  const { db, xpay, billing } = setup({ plan: 'premium', active: true, period: 'monthly', startedAt: Date.now() - 20 * DAY, renewsAt: end });
+  const out = await billing.createCheckout(USER, { plan: 'premium', period: 'yearly', method: 'xpay', coupon: 'REVLINE500' });
+  assert.equal(out.quote.total, 3500000 - 50000);
+  xpay.pay(out.sessionId);
+  await billing.statusForUser(USER, out.sessionId);
+  const sub = await db.get('merchants/mid1/subscription');
+  assert.equal(sub.period, 'yearly');
+  assert.equal(sub.renewsAt, addMonths(end, 12));
+});
+
+test('monthly checkout is unchanged; old records without a period stay monthly', async () => {
+  const { db, xpay, billing } = setup();
+  const out = await billing.createCheckout(USER, { plan: 'premium', method: 'xpay' });
+  assert.equal(out.quote.total, 350000);
+  assert.equal(out.plan.interval, 'month');
+  assert.deepEqual(xpay.sessions[out.sessionId].body.lineItems[0], { price: 'price_premium_monthly', quantity: 1 });
+  // Simulate a session created by the previous Worker version (no period field).
+  await db.set(`platform/xpaySessions/${out.sessionId}/period`, null);
+  xpay.pay(out.sessionId);
+  const st = await billing.statusForUser(USER, out.sessionId);
+  const sub = await db.get('merchants/mid1/subscription');
+  assert.equal(st.period, 'monthly');
+  assert.equal(sub.period, 'monthly');
+  assert.equal(sub.renewsAt, addMonths(sub.startedAt, 1));
+  assert.equal(Object.values(await db.get('merchants/mid1/payments'))[0].period, 'monthly');
+});
+
+test('invalid period rejected; missing yearly prices keep yearly off without breaking monthly', async () => {
+  const { billing } = setup();
+  await assert.rejects(billing.createCheckout(USER, { plan: 'premium', period: 'weekly', method: 'xpay' }), { code: 'invalid_period' });
+
+  const env2 = { ...ENV, PLAN_LOOKUP_KEYS_YEARLY: '{"standard":"nope_1","premium":"nope_2","enterprise":"nope_3"}' };
+  const db2 = new MemDb({ merchants: { mid1: { subscription: { plan: 'trial' } } } });
+  const b2 = new Billing(env2, db2, new FakeXPay());
+  const c = await b2.catalog(USER);
+  assert.ok(c.yearlyPlans.every((p) => !p.available && p.error === 'price_not_found'));
+  assert.deepEqual(c.methods.find((m) => m.id === 'xpay').periods, ['monthly']);
+  await assert.rejects(b2.createCheckout(USER, { plan: 'standard', period: 'yearly', method: 'xpay' }), { code: 'price_not_found' });
+  const ok = await b2.createCheckout(USER, { plan: 'standard', method: 'xpay' });
+  assert.equal(ok.quote.total, 200000);
+});
+
+test('concurrent catalog reads share one XPay price lookup per period', async () => {
+  const env3 = { ...ENV, PLAN_LOOKUP_KEYS: '{"standard":"standard_monthly","premium":"premium_monthly","enterprise":"enterprise_monthly","x":"1"}', PLAN_LOOKUP_KEYS_YEARLY: '{"x":"2"}' };
+  const xp = new FakeXPay();
+  const b3 = new Billing(env3, new MemDb({ merchants: { mid1: { subscription: { plan: 'trial' } } } }), xp);
+  await Promise.all([b3.catalog(USER), b3.catalog(USER)]);
+  assert.equal(xp.priceCalls, 6);
+});
+
+// ───────────────────────── Period-restricted coupons (REVLINE2000) ─────────────────────────
+test('REVLINE2000: 2000 EGP off yearly plans only, once per merchant; REVLINE500 still on both periods', () => {
+  const c = resolveCoupon('revline2000', null);
+  assert.deepEqual(c.periods, ['yearly']);
+  const y = { plan: 'standard', period: 'yearly', currency: 'EGP', due: 2000000, now: NOW, globalUses: 0, merchantUses: 0 };
+  assert.deepEqual(evaluateCoupon(c, y), { ok: true, discount: 200000 });
+  assert.equal(evaluateCoupon(c, { ...y, period: 'monthly', due: 200000 }).code, 'coupon_period_ineligible');
+  assert.equal(evaluateCoupon(c, { ...y, period: undefined }).code, 'coupon_period_ineligible'); // no period = monthly
+  assert.equal(evaluateCoupon(c, { ...y, merchantUses: 1 }).code, 'coupon_already_used');
+
+  const r500 = resolveCoupon('REVLINE500', null);
+  assert.deepEqual(r500.periods, ['monthly', 'yearly']);
+  assert.equal(evaluateCoupon(r500, { ...y, plan: 'premium', period: 'monthly', due: 350000 }).ok, true);
+  assert.equal(evaluateCoupon(r500, { ...y, plan: 'premium', due: 3500000 }).ok, true);
+
+  // RTDB-only coupons: periods optional (= all), string or array accepted, unknown values ignored.
+  const custom = { active: true, amountOffEgp: 100, plans: ['premium'], perMerchantLimit: 1 };
+  assert.deepEqual(resolveCoupon('NEW100', custom).periods, ['monthly', 'yearly']);
+  assert.deepEqual(resolveCoupon('NEW100', { ...custom, periods: 'Yearly' }).periods, ['yearly']);
+  assert.deepEqual(resolveCoupon('NEW100', { ...custom, periods: { 0: 'monthly' } }).periods, ['monthly']);
+  assert.deepEqual(resolveCoupon('NEW100', { ...custom, periods: ['weekly'] }).periods, ['monthly', 'yearly']);
+  // Override can widen or narrow the built-in definition without redeploying.
+  assert.deepEqual(resolveCoupon('REVLINE2000', { periods: ['monthly', 'yearly'] }).periods, ['monthly', 'yearly']);
+});
+
+test('REVLINE2000 checkout: yearly gets 2000 EGP off and redeems once; monthly is refused', async () => {
+  const { db, xpay, billing } = setup();
+  const q = await billing.quote(USER, 'premium', 'REVLINE2000', 'monthly');
+  assert.deepEqual(q.coupon, { code: 'REVLINE2000', valid: false, error: 'coupon_period_ineligible', amountOff: 0 });
+  assert.equal(q.quote.total, 350000);
+  await assert.rejects(billing.createCheckout(USER, { plan: 'premium', method: 'xpay', coupon: 'REVLINE2000' }), { code: 'coupon_period_ineligible' });
+  assert.equal(await db.get('platform/couponUsage/REVLINE2000/uses'), null); // nothing reserved
+
+  const out = await billing.createCheckout(USER, { plan: 'premium', period: 'yearly', method: 'xpay', coupon: 'revline2000' });
+  assert.equal(out.quote.total, 3500000 - 200000);
+  assert.equal(xpay.sessions[out.sessionId].amountTotal, 3300000);
+  xpay.pay(out.sessionId);
+  await billing.statusForUser(USER, out.sessionId);
+  await billing.handleEvent({ id: 'evt_c2k', type: 'checkout.session.completed', data: { object: { id: out.sessionId } } });
+  const pay = Object.values(await db.get('merchants/mid1/payments'))[0];
+  assert.equal(pay.coupon, 'REVLINE2000');
+  assert.equal(pay.discount, 2000);
+  assert.equal(pay.amount, 33000);
+  assert.equal(pay.period, 'yearly');
+  assert.equal(await db.get('platform/couponUsage/REVLINE2000/uses'), 1);
+  await assert.rejects(billing.createCheckout(USER, { plan: 'enterprise', period: 'yearly', method: 'xpay', coupon: 'REVLINE2000' }), { code: 'coupon_already_used' });
 });

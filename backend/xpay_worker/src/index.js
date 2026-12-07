@@ -2,8 +2,8 @@
 //
 //   GET  /v1/health                         liveness (no secrets)
 //   GET  /v1/billing/catalog                plans (XPay prices by lookup key), payment methods, provider info
-//   POST /v1/billing/quote                  { plan, coupon? } -> server-computed amounts
-//   POST /v1/billing/checkout               { plan, method, coupon? } -> XPay checkout session (clientSecret)
+//   POST /v1/billing/quote                  { plan, period?, coupon? } -> server-computed amounts (period: monthly | yearly, default monthly)
+//   POST /v1/billing/checkout               { plan, period?, method, coupon? } -> XPay checkout session (clientSecret)
 //   GET  /v1/billing/checkout/:sessionId    verified status (re-read from XPay, fulfils idempotently)
 //   POST /v1/billing/checkout/:sessionId/cancel
 //   POST /v1/webhooks/xpay                  signed XPay events
@@ -117,7 +117,7 @@ async function route(env, req, url) {
   }
   if (path === '/v1/billing/quote' && method === 'POST') {
     const body = await readJson(req);
-    const r = await billing.quote(user, String(body.plan || ''), body.coupon);
+    const r = await billing.quote(user, String(body.plan || ''), body.coupon, body.period == null || body.period === '' ? 'monthly' : String(body.period));
     return { body: billing.publicQuote(r) };
   }
   if (path === '/v1/billing/checkout' && method === 'POST') {

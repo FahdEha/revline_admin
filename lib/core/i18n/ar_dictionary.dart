@@ -4,6 +4,7 @@
 
 import 'ar_billing.dart';
 import 'ar_migration.dart';
+import 'ar_subscription_ui.dart';
 
 const Map<String, String> kArExact = <String, String>{
   'Revline · Service Intelligence': 'ريفلاين · ذكاء الخدمة',
@@ -2809,6 +2810,7 @@ const Map<String, String> kArExact = <String, String>{
   'Salary payments': 'مدفوعات الرواتب',
   ...kArMigrationExact,
   ...kArBillingExact,
+  ...kArSubscriptionUiExact,
 };
 
 /// Templates: {0},{1}… are the interpolated values (copied through as-is).
@@ -3133,4 +3135,5 @@ const Map<String, String> kArPatterns = <String, String>{
   'Returned: job order deleted': 'مُرتجع: تم حذف أمر العمل',
   ...kArMigrationPatterns,
   ...kArBillingPatterns,
+  ...kArSubscriptionUiPatterns,
 };

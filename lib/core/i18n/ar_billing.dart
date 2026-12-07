@@ -98,6 +98,7 @@ const Map<String, String> kArBillingExact = {
   'You have already used this coupon.': 'لقد استخدمت هذا الكوبون من قبل.',
   'This coupon has reached its usage limit.': 'بلغ هذا الكوبون الحد الأقصى للاستخدام.',
   'This coupon does not apply to the selected plan.': 'هذا الكوبون لا ينطبق على الباقة المختارة.',
+  'This coupon does not apply to this billing period.': 'هذا الكوبون لا ينطبق على مدة الفوترة هذه.',
   'This coupon is only valid on your first subscription payment.': 'هذا الكوبون صالح فقط لأول دفعة اشتراك.',
   'The amount due is too low for this coupon.': 'المبلغ المستحق أقل من أن يُطبَّق عليه هذا الكوبون.',
   'This coupon cannot be used with this currency.': 'لا يمكن استخدام هذا الكوبون بهذه العملة.',
@@ -115,6 +116,14 @@ const Map<String, String> kArBillingExact = {
   'The payment service is busy. Please try again in a moment.': 'خدمة الدفع مشغولة. يرجى المحاولة بعد قليل.',
   'Something went wrong with the payment service. Please try again.': 'حدث خطأ في خدمة الدفع. يرجى المحاولة مرة أخرى.',
   'REVLINE': 'REVLINE',
+  // Yearly subscriptions
+  '/ year': '/ سنويًا',
+  'Billed yearly — 12 months of access. Your plan activates as soon as XPay confirms the payment — no manual review.':
+      'تُحتسب سنويًا — وصول لمدة 12 شهرًا. تُفعَّل باقتك فور تأكيد XPay للدفع — دون مراجعة يدوية.',
+  'Secure online payment via XPay · monthly or yearly': 'دفع إلكتروني آمن عبر XPay · شهريًا أو سنويًا',
+  'Billed yearly · 12 months': 'فوترة سنوية · 12 شهرًا',
+  'Subscription period': 'مدة الاشتراك',
+  '12 months': '12 شهرًا',
 };
 
 const Map<String, String> kArBillingPatterns = {
@@ -130,4 +139,6 @@ const Map<String, String> kArBillingPatterns = {
   'Saved {0} · {1}': 'وفّرت {0} · {1}',
   'Saved {0}': 'وفّرت {0}',
   'Monthly · {0}': 'شهريًا · {0}',
+  '{0} · Yearly': '{0} · سنويًا',
+  'Yearly · {0}': 'سنويًا · {0}',
 };

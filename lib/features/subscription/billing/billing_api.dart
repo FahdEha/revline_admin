@@ -40,6 +40,7 @@ class BillingException implements Exception {
         'coupon_already_used' => 'You have already used this coupon.',
         'coupon_limit_reached' => 'This coupon has reached its usage limit.',
         'coupon_plan_ineligible' => 'This coupon does not apply to the selected plan.',
+        'coupon_period_ineligible' => 'This coupon does not apply to this billing period.',
         'coupon_first_payment_only' => 'This coupon is only valid on your first subscription payment.',
         'coupon_amount_too_low' => 'The amount due is too low for this coupon.',
         'coupon_currency' => 'This coupon cannot be used with this currency.',
@@ -111,6 +112,7 @@ class BillingMethod {
 class BillingPlanPrice {
   const BillingPlanPrice({
     required this.key,
+    this.period = 'monthly',
     required this.available,
     required this.unitAmount,
     required this.currency,
@@ -120,6 +122,7 @@ class BillingPlanPrice {
   });
 
   final String key;
+  final String period; // monthly · yearly
   final bool available;
   final int unitAmount; // piasters
   final String currency;
@@ -131,6 +134,7 @@ class BillingPlanPrice {
 
   factory BillingPlanPrice.fromJson(Map<String, dynamic> j) => BillingPlanPrice(
         key: _str(j['key']),
+        period: j['period'] == 'yearly' ? 'yearly' : 'monthly',
         available: j['available'] == true,
         unitAmount: _int(j['unitAmount']),
         currency: _str(j['currency']).isEmpty ? 'EGP' : _str(j['currency']),
@@ -141,11 +145,18 @@ class BillingPlanPrice {
 }
 
 class BillingCatalog {
-  const BillingCatalog({required this.xpayConfigured, required this.livemode, required this.plans, required this.methods});
+  const BillingCatalog({
+    required this.xpayConfigured,
+    required this.livemode,
+    required this.plans,
+    required this.methods,
+    this.yearlyPlans = const {},
+  });
 
   final bool xpayConfigured;
   final bool livemode;
-  final Map<String, BillingPlanPrice> plans;
+  final Map<String, BillingPlanPrice> plans; // monthly prices
+  final Map<String, BillingPlanPrice> yearlyPlans; // yearly prices (empty on older Workers)
   final List<BillingMethod> methods;
 
   factory BillingCatalog.fromJson(Map<String, dynamic> j) {
@@ -155,10 +166,16 @@ class BillingCatalog {
       final pp = BillingPlanPrice.fromJson(_map(p));
       plans[pp.key] = pp;
     }
+    final yearlyPlans = <String, BillingPlanPrice>{};
+    for (final p in _list(j['yearlyPlans'])) {
+      final pp = BillingPlanPrice.fromJson({..._map(p), 'period': 'yearly'});
+      yearlyPlans[pp.key] = pp;
+    }
     return BillingCatalog(
       xpayConfigured: provider['configured'] == true,
       livemode: provider['livemode'] == true,
       plans: plans,
+      yearlyPlans: yearlyPlans,
       methods: [for (final m in _list(j['methods'])) BillingMethod.fromJson(_map(m))],
     );
   }
@@ -202,8 +219,15 @@ class CouponResult {
 }
 
 class QuoteResult {
-  const QuoteResult({required this.planName, required this.planDescription, required this.quote, required this.coupon});
+  const QuoteResult({
+    required this.planName,
+    required this.planDescription,
+    required this.quote,
+    required this.coupon,
+    this.period = 'monthly',
+  });
   final String planName;
+  final String period; // monthly · yearly
   final String planDescription;
   final BillingQuote quote;
   final CouponResult? coupon;
@@ -213,6 +237,7 @@ class QuoteResult {
     return QuoteResult(
       planName: _str(plan['name']),
       planDescription: _str(plan['description']),
+      period: plan['period'] == 'yearly' ? 'yearly' : 'monthly',
       quote: BillingQuote.fromJson(_map(j['quote'])),
       coupon: CouponResult.fromJson(j['coupon']),
     );
@@ -256,6 +281,7 @@ class CheckoutStatus {
     required this.sessionId,
     required this.status,
     required this.plan,
+    this.period = 'monthly',
     required this.productName,
     required this.amount,
     required this.price,
@@ -274,6 +300,7 @@ class CheckoutStatus {
   final String sessionId;
   final String status;
   final String plan;
+  final String period; // monthly · yearly
   final String productName;
   final int amount, price, credit, discount; // piasters
   final String currency;
@@ -292,6 +319,7 @@ class CheckoutStatus {
         sessionId: _str(j['sessionId']),
         status: _str(j['status']).isEmpty ? 'open' : _str(j['status']),
         plan: _str(j['plan']),
+        period: j['period'] == 'yearly' ? 'yearly' : 'monthly',
         productName: _str(j['productName']),
         amount: _int(j['amount']),
         price: _int(j['price']),
@@ -349,12 +377,24 @@ class BillingApi {
 
   Future<BillingCatalog> catalog() async => BillingCatalog.fromJson(await _send('GET', '/v1/billing/catalog'));
 
-  Future<QuoteResult> quote({required String plan, String coupon = ''}) async =>
-      QuoteResult.fromJson(await _send('POST', '/v1/billing/quote', {'plan': plan, if (coupon.isNotEmpty) 'coupon': coupon}));
+  /// [period] 'monthly' (default, sent as before) or 'yearly'.
+  Future<QuoteResult> quote({required String plan, String coupon = '', String period = 'monthly'}) async =>
+      QuoteResult.fromJson(await _send('POST', '/v1/billing/quote', {
+        'plan': plan,
+        if (period == 'yearly') 'period': 'yearly',
+        if (coupon.isNotEmpty) 'coupon': coupon,
+      }));
 
-  Future<CheckoutStart> startCheckout({required String plan, required String method, String coupon = '', String locale = 'en'}) async =>
+  Future<CheckoutStart> startCheckout({
+    required String plan,
+    required String method,
+    String coupon = '',
+    String locale = 'en',
+    String period = 'monthly',
+  }) async =>
       CheckoutStart.fromJson(await _send('POST', '/v1/billing/checkout', {
         'plan': plan,
+        if (period == 'yearly') 'period': 'yearly',
         'method': method,
         'locale': locale,
         if (coupon.isNotEmpty) 'coupon': coupon,
@@ -386,6 +426,17 @@ final billingCatalogProvider = FutureProvider<BillingCatalog?>((ref) async {
   final mid = ref.watch(currentMerchantIdProvider);
   if (api == null || mid.isEmpty) return null;
   return api.catalog();
+});
+
+/// XPay yearly prices by plan key, in whole EGP (only plans XPay can sell yearly).
+/// Empty while the catalog is loading or when the Worker has no yearly prices.
+final xpayYearlyPricesProvider = Provider<Map<String, int>>((ref) {
+  final c = ref.watch(billingCatalogProvider).asData?.value;
+  if (c == null) return const {};
+  return {
+    for (final p in c.yearlyPlans.values)
+      if (p.available && p.unitAmount > 0) p.key: p.unitAmount ~/ 100,
+  };
 });
 
 /// Manual rails derived from `platform/billing` with the same rule the Worker uses.

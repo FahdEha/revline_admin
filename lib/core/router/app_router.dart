@@ -158,6 +158,7 @@ final routerProvider = Provider<GoRouter>((ref) {
               child: XPayCheckoutPage(
                 plan: s.uri.queryParameters['plan'] ?? 'premium',
                 method: s.uri.queryParameters['method'] ?? 'xpay',
+                period: s.uri.queryParameters['period'] == 'yearly' ? 'yearly' : 'monthly',
               ),
             ),
           ),

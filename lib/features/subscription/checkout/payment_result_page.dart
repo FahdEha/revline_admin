@@ -152,6 +152,11 @@ class _XPayPaymentResultPageState extends ConsumerState<XPayPaymentResultPage> {
       _View.cancelled || _View.expired || _View.notCompleted => ckCream,
       _ => ckDown,
     };
+    final journey = switch (view) {
+      _View.paid => 3,
+      _View.verifying || _View.pending || _View.review => 2,
+      _ => 1,
+    };
     return Stack(
       fit: StackFit.passthrough,
       children: [
@@ -163,13 +168,19 @@ class _XPayPaymentResultPageState extends ConsumerState<XPayPaymentResultPage> {
             children: [
               const SizedBox(height: 8),
               const Center(child: CkReveal(dy: 8, child: CkBrand(caption: 'Payment confirmation'))),
+              const SizedBox(height: 22),
+              Center(child: CkReveal(delay: const Duration(milliseconds: 80), dy: 8, child: CkJourney(current: journey))),
               const SizedBox(height: 28),
               AnimatedSwitcher(
-                duration: const Duration(milliseconds: 420),
+                duration: Duration(milliseconds: skReduced(context) ? 0 : 460),
                 switchInCurve: ckEase,
+                switchOutCurve: Curves.easeInCubic,
                 transitionBuilder: (child, a) => FadeTransition(
                   opacity: a,
-                  child: ScaleTransition(scale: Tween(begin: 0.98, end: 1.0).animate(a), child: child),
+                  child: SlideTransition(
+                    position: Tween(begin: const Offset(0, 0.02), end: Offset.zero).animate(a),
+                    child: ScaleTransition(scale: Tween(begin: 0.98, end: 1.0).animate(a), child: child),
+                  ),
                 ),
                 child: KeyedSubtree(key: ValueKey(view), child: _body(view)),
               ),
@@ -186,6 +197,8 @@ class _XPayPaymentResultPageState extends ConsumerState<XPayPaymentResultPage> {
       case _View.verifying:
         return const _StateCard(
           visual: _Spinner(),
+          tint: ckGold,
+          badge: SkStatusPill(label: 'Live verification', color: ckGold, pulse: true),
           title: 'Confirming your payment',
           message: 'We are verifying the payment directly with XPay. This usually takes a few seconds — please keep this page open.',
           actions: [],
@@ -195,6 +208,8 @@ class _XPayPaymentResultPageState extends ConsumerState<XPayPaymentResultPage> {
       case _View.pending:
         return _StateCard(
           visual: const _IconBadge(icon: LucideIcons.hourglass, color: ckGold),
+          tint: ckGold,
+          badge: const SkStatusPill(label: 'Awaiting confirmation', color: ckGold, pulse: true),
           title: 'Payment pending',
           message:
               'Your payment has been started but is not confirmed yet (for example, a kiosk or wallet payment awaiting completion). Your plan activates automatically as soon as XPay confirms it.',
@@ -217,6 +232,7 @@ class _XPayPaymentResultPageState extends ConsumerState<XPayPaymentResultPage> {
       case _View.failed:
         return _StateCard(
           visual: const _IconBadge(icon: LucideIcons.xCircle, color: ckDown),
+          tint: ckDown,
           title: 'Payment failed',
           message: 'The payment could not be completed and you have not been charged by REVLINE. Please try again or use another payment method.',
           actions: [
@@ -240,6 +256,7 @@ class _XPayPaymentResultPageState extends ConsumerState<XPayPaymentResultPage> {
       case _View.review:
         return _StateCard(
           visual: const _IconBadge(icon: LucideIcons.shieldAlert, color: ckGold),
+          tint: ckGold,
           title: 'Payment under review',
           message:
               'We received a payment that does not match this checkout exactly, so it needs a manual check before your plan is activated. The REVLINE team will follow up with you.',
@@ -249,6 +266,7 @@ class _XPayPaymentResultPageState extends ConsumerState<XPayPaymentResultPage> {
       case _View.error:
         return _StateCard(
           visual: const _IconBadge(icon: LucideIcons.wifiOff, color: ckDown),
+          tint: ckDown,
           title: 'We could not verify this payment',
           message: _error?.message ?? 'Something went wrong. Please try again.',
           actions: [
@@ -290,103 +308,117 @@ class _SuccessView extends ConsumerWidget {
     return CkGlass(
       strong: true,
       tint: ckRed,
-      padding: const EdgeInsets.fromLTRB(28, 34, 28, 28),
-      child: Column(
+      padding: EdgeInsets.zero,
+      child: Stack(
         children: [
-          const _SuccessMark(),
-          const SizedBox(height: 22),
-          CkReveal(
-            delay: const Duration(milliseconds: 500),
+          const Positioned.fill(child: Align(alignment: Alignment(0, -1.4), child: SkBreathingGlow(color: ckUp, size: 420))),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 34, 28, 28),
             child: Column(
               children: [
-                const CkEyebrow('Payment confirmed', color: ckUp),
-                const SizedBox(height: 10),
-                Text(
-                  who.isNotEmpty ? 'Congratulations, $who' : 'Congratulations',
-                  textAlign: TextAlign.center,
-                  style: ckText(30, c: ckCream, w: FontWeight.w800, ls: -0.8),
-                ),
-                const SizedBox(height: 8),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 520),
-                  child: Text(
-                    'Welcome to $planName. Your subscription is active and every feature of your plan is ready to use.',
-                    textAlign: TextAlign.center,
-                    style: ckText(13.5, c: ckDim(0.7), h: 1.55),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 26),
-          CkReveal(
-            delay: const Duration(milliseconds: 700),
-            child: Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                color: Colors.black.withValues(alpha: 0.30),
-                border: Border.all(color: ckCream.withValues(alpha: 0.09)),
-              ),
-              child: LayoutBuilder(builder: (context, c) {
-                final cols = c.maxWidth >= 560 ? 2 : 1;
-                final tiles = <Widget>[
-                  _Fact(label: 'Plan', value: planName, icon: info?.icon ?? LucideIcons.star, color: info?.color ?? ckGold),
-                  _Fact(
-                    label: 'Amount paid',
-                    value: ckMoney(s.amount, s.currency),
-                    sub: s.discount > 0 ? 'Saved ${ckMoney(s.discount, s.currency)}${s.coupon.isNotEmpty ? ' · ${s.coupon}' : ''}' : null,
-                    icon: LucideIcons.receipt,
-                    color: ckUp,
-                  ),
-                  _Fact(
-                    label: 'Subscription status',
-                    value: active ? 'Active' : 'Activating…',
-                    icon: LucideIcons.checkCircle2,
-                    color: active ? ckUp : ckGold,
-                  ),
-                  _Fact(label: 'Billing', value: 'Monthly · ${s.currency}', icon: LucideIcons.calendarDays, color: ckCyan),
-                  _Fact(label: 'Starts', value: ckDate(s.periodStart), icon: LucideIcons.play, color: ckCream),
-                  _Fact(label: 'Renews / expires', value: ckDate(s.periodEnd), icon: LucideIcons.repeat, color: ckCream),
-                ];
-                return Column(
-                  children: [
-                    for (var i = 0; i < tiles.length; i += cols)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 14),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            for (var k = 0; k < cols; k++) ...[
-                              if (k > 0) const SizedBox(width: 18),
-                              Expanded(child: i + k < tiles.length ? tiles[i + k] : const SizedBox()),
-                            ],
-                          ],
+                const _SuccessMark(),
+                const SizedBox(height: 20),
+                CkReveal(
+                  delay: const Duration(milliseconds: 500),
+                  child: Column(
+                    children: [
+                      const CkEyebrow('Payment confirmed', color: ckUp),
+                      const SizedBox(height: 10),
+                      Text(
+                        who.isNotEmpty ? 'Congratulations, $who' : 'Congratulations',
+                        textAlign: TextAlign.center,
+                        style: ckText(30, c: ckCream, w: FontWeight.w800, ls: -0.8),
+                      ),
+                      const SizedBox(height: 8),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 520),
+                        child: Text(
+                          'Welcome to $planName. Your subscription is active and every feature of your plan is ready to use.',
+                          textAlign: TextAlign.center,
+                          style: ckText(13.5, c: ckDim(0.7), h: 1.55),
                         ),
                       ),
-                    const CkHairline(),
-                    _RefRow(label: 'Invoice', value: s.invoice.isEmpty ? '—' : s.invoice),
-                    const SizedBox(height: 8),
-                    _RefRow(label: 'Transaction reference', value: s.sessionId),
-                  ],
-                );
-              }),
-            ),
-          ),
-          const SizedBox(height: 24),
-          CkReveal(
-            delay: const Duration(milliseconds: 850),
-            child: Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                CkButton(
-                  label: 'Go to the REVLINE console',
-                  trailingIcon: LucideIcons.arrowRight,
-                  onTap: () => context.go('/app/dashboard'),
+                    ],
+                  ),
                 ),
-                CkButton(label: 'View subscription & receipt', primary: false, onTap: () => context.go('/app/subscription')),
+                const SizedBox(height: 26),
+                CkReveal(
+                  delay: const Duration(milliseconds: 700),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      color: Colors.black.withValues(alpha: 0.32),
+                      border: Border.all(color: ckCream.withValues(alpha: 0.09)),
+                    ),
+                    child: LayoutBuilder(builder: (context, c) {
+                      final cols = c.maxWidth >= 560 ? 3 : (c.maxWidth >= 360 ? 2 : 1);
+                      final tiles = <Widget>[
+                        _Fact(label: 'Plan', value: planName, icon: info?.icon ?? LucideIcons.star, color: info?.color ?? ckGold),
+                        _Fact(
+                          label: 'Amount paid',
+                          value: ckMoney(s.amount, s.currency),
+                          sub: s.discount > 0 ? 'Saved ${ckMoney(s.discount, s.currency)}${s.coupon.isNotEmpty ? ' · ${s.coupon}' : ''}' : null,
+                          icon: LucideIcons.receipt,
+                          color: ckUp,
+                        ),
+                        _Fact(
+                          label: 'Subscription status',
+                          value: active ? 'Active' : 'Activating…',
+                          icon: LucideIcons.checkCircle2,
+                          color: active ? ckUp : ckGold,
+                          pulse: !active,
+                        ),
+                        _Fact(label: 'Billing', value: '${s.period == 'yearly' ? 'Yearly' : 'Monthly'} · ${s.currency}', icon: LucideIcons.calendarDays, color: ckCyan),
+                        _Fact(label: 'Starts', value: ckDate(s.periodStart), icon: LucideIcons.play, color: ckCream),
+                        _Fact(label: 'Renews / expires', value: ckDate(s.periodEnd), icon: LucideIcons.repeat, color: ckCream),
+                      ];
+                      return Column(
+                        children: [
+                          for (var i = 0; i < tiles.length; i += cols)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 16),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (var k = 0; k < cols; k++) ...[
+                                    if (k > 0) const SizedBox(width: 18),
+                                    Expanded(
+                                      child: i + k < tiles.length
+                                          ? CkReveal(delay: Duration(milliseconds: 780 + (i + k) * 60), dy: 6, child: tiles[i + k])
+                                          : const SizedBox(),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          const SkPerforation(notch: 20),
+                          const SizedBox(height: 4),
+                          _RefRow(label: 'Invoice', value: s.invoice.isEmpty ? '—' : s.invoice),
+                          const SizedBox(height: 8),
+                          _RefRow(label: 'Transaction reference', value: s.sessionId),
+                        ],
+                      );
+                    }),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                CkReveal(
+                  delay: const Duration(milliseconds: 900),
+                  child: Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      CkButton(
+                        label: 'Go to the REVLINE console',
+                        trailingIcon: LucideIcons.arrowRight,
+                        onTap: () => context.go('/app/dashboard'),
+                      ),
+                      CkButton(label: 'View subscription & receipt', primary: false, onTap: () => context.go('/app/subscription')),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -397,32 +429,33 @@ class _SuccessView extends ConsumerWidget {
 }
 
 class _Fact extends StatelessWidget {
-  const _Fact({required this.label, required this.value, required this.icon, required this.color, this.sub});
+  const _Fact({required this.label, required this.value, required this.icon, required this.color, this.sub, this.pulse = false});
   final String label;
   final String value;
   final String? sub;
   final IconData icon;
   final Color color;
+  final bool pulse;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          width: 34,
-          height: 34,
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(11), color: color.withValues(alpha: 0.12)),
-          child: Icon(icon, size: 15, color: color),
-        ),
+        SkIconTile(icon: icon, color: color, size: 34),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label, style: ckText(11, c: ckDim(0.5), w: FontWeight.w600)),
+              Text(label, style: ckText(10.5, c: ckDim(0.5), w: FontWeight.w600)),
               const SizedBox(height: 2),
-              Text(value, style: ckText(14.5, c: ckCream, w: FontWeight.w700)),
+              Row(
+                children: [
+                  if (pulse) ...[SkPulseDot(color: color, size: 5), const SizedBox(width: 2)],
+                  Flexible(child: Text(value, style: ckText(14, c: ckCream, w: FontWeight.w700))),
+                ],
+              ),
               if (sub != null) Text(sub!, style: ckText(11, c: ckGold)),
             ],
           ),
@@ -450,15 +483,14 @@ class _RefRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 6),
-        MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: GestureDetector(
-            onTap: () async {
-              await Clipboard.setData(ClipboardData(text: value));
-              if (context.mounted) Toast.show(context, title: '$label copied', message: value);
-            },
-            child: Icon(LucideIcons.copy, size: 13, color: ckDim(0.5)),
-          ),
+        SkIconButton(
+          icon: LucideIcons.copy,
+          size: 28,
+          tooltip: 'Copy',
+          onTap: () async {
+            await Clipboard.setData(ClipboardData(text: value));
+            if (context.mounted) Toast.show(context, title: '$label copied', message: value);
+          },
         ),
       ],
     );
@@ -467,42 +499,66 @@ class _RefRow extends StatelessWidget {
 
 // ───────────────────────── Generic state card ─────────────────────────
 class _StateCard extends StatelessWidget {
-  const _StateCard({required this.visual, required this.title, required this.message, required this.actions, this.details});
+  const _StateCard({required this.visual, required this.title, required this.message, required this.actions, this.details, this.tint, this.badge});
   final Widget visual;
   final String title;
   final String message;
   final List<Widget> actions;
   final List<(String, String)>? details;
+  final Color? tint;
+  final Widget? badge;
 
   @override
   Widget build(BuildContext context) {
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 620),
+        constraints: const BoxConstraints(maxWidth: 640),
         child: CkGlass(
+          tint: tint,
           padding: const EdgeInsets.fromLTRB(28, 34, 28, 28),
           child: Column(
             children: [
-              visual,
-              const SizedBox(height: 20),
-              Text(title, textAlign: TextAlign.center, style: ckText(24, c: ckCream, w: FontWeight.w800, ls: -0.5)),
-              const SizedBox(height: 10),
-              Text(message, textAlign: TextAlign.center, style: ckText(13.5, c: ckDim(0.68), h: 1.55)),
+              SkPop(delay: const Duration(milliseconds: 120), child: visual),
+              if (badge != null) ...[const SizedBox(height: 16), badge!],
+              const SizedBox(height: 18),
+              CkReveal(
+                delay: const Duration(milliseconds: 200),
+                dy: 8,
+                child: Column(
+                  children: [
+                    Text(title, textAlign: TextAlign.center, style: ckText(24, c: ckCream, w: FontWeight.w800, ls: -0.5)),
+                    const SizedBox(height: 10),
+                    Text(message, textAlign: TextAlign.center, style: ckText(13.5, c: ckDim(0.68), h: 1.55)),
+                  ],
+                ),
+              ),
               if (details != null) ...[
-                const SizedBox(height: 18),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
-                    color: Colors.black.withValues(alpha: 0.28),
-                    border: Border.all(color: ckCream.withValues(alpha: 0.08)),
+                const SizedBox(height: 20),
+                CkReveal(
+                  delay: const Duration(milliseconds: 300),
+                  dy: 8,
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      color: Colors.black.withValues(alpha: 0.30),
+                      border: Border.all(color: ckCream.withValues(alpha: 0.08)),
+                    ),
+                    child: Column(
+                      children: [
+                        for (final d in details!) SkKv(label: d.$1, value: d.$2, mono: d.$1 == 'Reference'),
+                      ],
+                    ),
                   ),
-                  child: Column(children: [for (final d in details!) CkLine(label: d.$1, value: d.$2)]),
                 ),
               ],
               if (actions.isNotEmpty) ...[
                 const SizedBox(height: 24),
-                Wrap(alignment: WrapAlignment.center, spacing: 10, runSpacing: 10, children: actions),
+                CkReveal(
+                  delay: const Duration(milliseconds: 380),
+                  dy: 8,
+                  child: Wrap(alignment: WrapAlignment.center, spacing: 10, runSpacing: 10, children: actions),
+                ),
               ],
             ],
           ),
@@ -519,16 +575,30 @@ class _IconBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 76,
-      height: 76,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: color.withValues(alpha: 0.10),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-        boxShadow: [BoxShadow(color: color.withValues(alpha: 0.20), blurRadius: 30)],
+    return SizedBox(
+      width: 96,
+      height: 96,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          SkBreathingGlow(color: color, size: 96),
+          Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(24),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [color.withValues(alpha: 0.26), color.withValues(alpha: 0.06)],
+              ),
+              border: Border.all(color: color.withValues(alpha: 0.35)),
+              boxShadow: [BoxShadow(color: color.withValues(alpha: 0.22), blurRadius: 30)],
+            ),
+            child: Icon(icon, size: 30, color: color),
+          ),
+        ],
       ),
-      child: Icon(icon, size: 30, color: color),
     );
   }
 }
@@ -540,7 +610,13 @@ class _Spinner extends StatefulWidget {
 }
 
 class _SpinnerState extends State<_Spinner> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1300))..repeat();
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1300), value: 0.2);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!skReduced(context) && !_c.isAnimating) _c.repeat();
+  }
 
   @override
   void dispose() {
@@ -551,8 +627,8 @@ class _SpinnerState extends State<_Spinner> with SingleTickerProviderStateMixin 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 76,
-      height: 76,
+      width: 96,
+      height: 96,
       child: AnimatedBuilder(
         animation: _c,
         builder: (context, _) => CustomPaint(painter: _ArcPainter(_c.value)),
@@ -567,12 +643,16 @@ class _ArcPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final r = size.width / 2 - 4;
+    final r = size.width / 2 - 6;
     final c = size.center(Offset.zero);
     canvas.drawCircle(c, r, Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3
       ..color = ckCream.withValues(alpha: 0.08));
+    canvas.drawCircle(c, r - 12, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..color = ckCream.withValues(alpha: 0.05));
     final rect = Rect.fromCircle(center: c, radius: r);
     canvas.drawArc(
       rect,
@@ -584,6 +664,18 @@ class _ArcPainter extends CustomPainter {
         ..strokeWidth = 3
         ..strokeCap = StrokeCap.round
         ..shader = const SweepGradient(colors: [ckGold, ckRed]).createShader(rect),
+    );
+    final inner = Rect.fromCircle(center: c, radius: r - 12);
+    canvas.drawArc(
+      inner,
+      -t * 2 * math.pi,
+      math.pi * 0.45,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..strokeCap = StrokeCap.round
+        ..color = ckRedHi.withValues(alpha: 0.6),
     );
     final lock = Paint()..color = ckGold.withValues(alpha: 0.9);
     canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: c.translate(0, 4), width: 18, height: 14), const Radius.circular(3)), lock);
@@ -605,7 +697,18 @@ class _SuccessMark extends StatefulWidget {
 }
 
 class _SuccessMarkState extends State<_SuccessMark> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600))..forward();
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_c.isAnimating || _c.value > 0) return;
+    if (skReduced(context)) {
+      _c.value = 0.999;
+    } else {
+      _c.forward();
+    }
+  }
 
   @override
   void dispose() {

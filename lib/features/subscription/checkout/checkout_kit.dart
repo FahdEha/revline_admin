@@ -1,36 +1,34 @@
 // lib/features/subscription/checkout/checkout_kit.dart
 //
-// Visual primitives for the REVLINE checkout & payment-result pages. Same
-// tokens as the Invoices / Subscription pages: wine-black base, REVLINE red,
-// cream type, gold accents, Plus Jakarta Sans, frosted glass.
-
-import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
+// Visual primitives for the REVLINE checkout & payment-result pages. They are
+// thin adapters over the subscription design kit (ui/sub_kit.dart), so the
+// XPay checkout and the result screen share the exact surfaces, buttons,
+// steppers and motion of the Subscription page and the Service Code page.
 
 import 'package:flutter/material.dart' hide Text;
-import 'package:google_fonts/google_fonts.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
 import '../../../core/i18n/i18n.dart';
 import '../../../core/utils.dart';
+import '../ui/sub_kit.dart';
 
-const kCkBgAsset = 'assets/images/admin_bg_revline.png';
-const ckRed = Color(0xFFE0123F);
-const ckRedHi = Color(0xFFFF2E5F);
-const ckWine = Color(0xFF0A0508);
+export '../ui/sub_kit.dart';
+
+const kCkBgAsset = kSkBgAsset;
+const ckRed = skRed;
+const ckRedHi = skRedHi;
+const ckWine = skWine;
 const ckBurgundy = Color(0xFF5E0C26);
-const ckCream = Color(0xFFF4EBDD);
-const ckGold = Color(0xFFF2C46C);
-const ckUp = Color(0xFF34D17A);
-const ckDown = Color(0xFFFF3B62);
-const ckCyan = Color(0xFF56C8FF);
-const ckEase = Curves.easeOutCubic;
+const ckCream = skSnow;
+const ckGold = skGold;
+const ckUp = skUp;
+const ckDown = skDown;
+const ckCyan = skCyan;
+const ckEase = skEase;
 
-TextStyle ckText(double s, {Color? c, FontWeight w = FontWeight.w500, double? ls, double? h}) =>
-    GoogleFonts.plusJakartaSans(fontSize: s, color: c ?? ckCream, fontWeight: w, letterSpacing: ls, height: h);
+TextStyle ckText(double s, {Color? c, FontWeight w = FontWeight.w500, double? ls, double? h}) => skText(s, c: c ?? ckCream, w: w, ls: ls, h: h);
 
-TextStyle ckMono(double s, {Color? c, FontWeight w = FontWeight.w500}) =>
-    GoogleFonts.jetBrainsMono(fontSize: s, color: c ?? ckCream, fontWeight: w);
+TextStyle ckMono(double s, {Color? c, FontWeight w = FontWeight.w500}) => skMono(s, c: c ?? ckCream, w: w);
 
 Color ckDim(double a) => ckCream.withValues(alpha: a);
 
@@ -50,80 +48,7 @@ class CkBackdrop extends StatelessWidget {
   final Color glow;
 
   @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: RepaintBoundary(
-        child: LayoutBuilder(builder: (context, c) {
-          final w = c.maxWidth.isFinite ? c.maxWidth : 1200.0;
-          final imgH = math.min(760.0, math.max(380.0, w * 0.52));
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              const ColoredBox(color: ckWine),
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                height: imgH,
-                child: ClipRect(
-                  child: Opacity(
-                    opacity: 0.55,
-                    child: RtlMirror(
-                      child: Image.asset(
-                        kCkBgAsset,
-                        fit: BoxFit.cover,
-                        alignment: Alignment.topCenter,
-                        filterQuality: FilterQuality.medium,
-                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                height: imgH,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [ckWine.withValues(alpha: 0.15), ckWine.withValues(alpha: 0.55), ckWine],
-                      stops: const [0, 0.55, 1],
-                    ),
-                  ),
-                ),
-              ),
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: RadialGradient(
-                      center: const Alignment(0.85, -0.6),
-                      radius: 1.1,
-                      colors: [glow.withValues(alpha: 0.20), glow.withValues(alpha: 0.0)],
-                    ),
-                  ),
-                ),
-              ),
-              const Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: RadialGradient(
-                      center: Alignment(-1.0, 0.9),
-                      radius: 0.8,
-                      colors: [Color(0x225E0C26), Color(0x005E0C26)],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          );
-        }),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => SkBackdrop(glow: glow, imageOpacity: 0.6);
 }
 
 // ───────────────────────── Glass card ─────────────────────────
@@ -132,7 +57,7 @@ class CkGlass extends StatelessWidget {
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(22),
-    this.radius = 24,
+    this.radius = 16,
     this.tint,
     this.strong = false,
   });
@@ -141,41 +66,14 @@ class CkGlass extends StatelessWidget {
   final EdgeInsets padding;
   final double radius;
   final Color? tint;
+
+  /// Red "active" fill (hero surfaces).
   final bool strong;
 
   @override
   Widget build(BuildContext context) {
-    final t = tint ?? ckRed;
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(radius),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withValues(alpha: 0.45), blurRadius: 40, offset: const Offset(0, 18)),
-          BoxShadow(color: t.withValues(alpha: strong ? 0.16 : 0.08), blurRadius: 60, spreadRadius: -10),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(radius),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
-          child: Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(radius),
-              border: Border.all(color: Color.lerp(Colors.white, t, 0.35)!.withValues(alpha: strong ? 0.20 : 0.11)),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: strong
-                    ? [const Color(0xD85E0C26), const Color(0xEB2A0613)]
-                    : [const Color(0xC412080D), const Color(0xD80A0508)],
-              ),
-            ),
-            child: child,
-          ),
-        ),
-      ),
-    );
+    // Entrance is driven by the surrounding CkReveal.
+    return SkGlass(radius: radius, padding: padding, tint: tint, active: strong, enter: false, child: child);
   }
 }
 
@@ -187,20 +85,7 @@ class CkReveal extends StatelessWidget {
   final double dy;
 
   @override
-  Widget build(BuildContext context) {
-    final total = const Duration(milliseconds: 520) + delay;
-    final start = delay.inMilliseconds / total.inMilliseconds;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: total,
-      curve: Interval(start, 1, curve: ckEase),
-      builder: (context, t, child) => Opacity(
-        opacity: t,
-        child: Transform.translate(offset: Offset(0, dy * (1 - t)), child: child),
-      ),
-      child: child,
-    );
-  }
+  Widget build(BuildContext context) => SkFadeSlide(delay: delay, dy: dy, child: child);
 }
 
 // ───────────────────────── Brand mark ─────────────────────────
@@ -248,6 +133,26 @@ class CkEyebrow extends StatelessWidget {
       Text(text.toUpperCase(), style: ckText(10, c: color.withValues(alpha: 0.85), w: FontWeight.w700, ls: 1.6));
 }
 
+/// Numbered section label: "01  ORDER SUMMARY".
+class CkSectionLabel extends StatelessWidget {
+  const CkSectionLabel({super.key, required this.index, required this.text, this.trailing});
+  final String index;
+  final String text;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Text(index, style: skMono(10.5, c: ckRedHi, w: FontWeight.w600)),
+        const SizedBox(width: 10),
+        Expanded(child: Text(text.toUpperCase(), style: ckText(10, c: ckDim(0.62), w: FontWeight.w700, ls: 1.5))),
+        ?trailing,
+      ],
+    );
+  }
+}
+
 class CkChip extends StatelessWidget {
   const CkChip({super.key, required this.label, required this.icon, this.color = ckGold});
   final String label;
@@ -268,7 +173,7 @@ class CkChip extends StatelessWidget {
         children: [
           Icon(icon, size: 12, color: color),
           const SizedBox(width: 6),
-          Text(label, style: ckText(10.5, c: color, w: FontWeight.w600)),
+          Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: ckText(10.5, c: color, w: FontWeight.w600))),
         ],
       ),
     );
@@ -276,7 +181,7 @@ class CkChip extends StatelessWidget {
 }
 
 /// Primary / secondary action button.
-class CkButton extends StatefulWidget {
+class CkButton extends StatelessWidget {
   const CkButton({
     super.key,
     required this.label,
@@ -285,7 +190,7 @@ class CkButton extends StatefulWidget {
     this.trailingIcon,
     this.primary = true,
     this.busy = false,
-    this.height = 52,
+    this.height = 48,
     this.expand = false,
   });
 
@@ -299,70 +204,18 @@ class CkButton extends StatefulWidget {
   final bool expand;
 
   @override
-  State<CkButton> createState() => _CkButtonState();
-}
-
-class _CkButtonState extends State<CkButton> {
-  bool _hover = false;
-
-  @override
   Widget build(BuildContext context) {
-    final enabled = widget.onTap != null && !widget.busy;
-    final rtl = isRtl(context);
-    final content = Row(
-      mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        if (widget.busy)
-          const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-        else if (widget.icon != null)
-          Icon(widget.icon, size: 16, color: widget.primary ? Colors.white : ckCream),
-        if (widget.busy || widget.icon != null) const SizedBox(width: 10),
-        Flexible(
-          child: Text(
-            widget.label,
-            overflow: TextOverflow.ellipsis,
-            style: ckText(14, c: widget.primary ? Colors.white : ckCream, w: FontWeight.w700, ls: 0.2),
-          ),
-        ),
-        if (widget.trailingIcon != null && !widget.busy) ...[
-          const SizedBox(width: 10),
-          Transform.flip(
-            flipX: rtl,
-            child: Icon(widget.trailingIcon, size: 16, color: widget.primary ? Colors.white : ckCream),
-          ),
-        ],
-      ],
+    final b = SkPill(
+      label: label,
+      onTap: onTap,
+      icon: icon,
+      trailingIcon: trailingIcon,
+      primary: primary,
+      busy: busy,
+      height: height,
+      expand: expand,
     );
-    return MouseRegion(
-      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        onTap: enabled ? widget.onTap : null,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: ckEase,
-          height: widget.height,
-          padding: const EdgeInsets.symmetric(horizontal: 22),
-          transform: Matrix4.translationValues(0, _hover && enabled ? -1.5 : 0, 0),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(widget.height / 2),
-            gradient: widget.primary
-                ? LinearGradient(
-                    colors: enabled ? const [ckRedHi, ckRed, Color(0xFFA30C30)] : [ckRed.withValues(alpha: 0.35), ckRed.withValues(alpha: 0.25)],
-                  )
-                : null,
-            color: widget.primary ? null : Colors.white.withValues(alpha: _hover ? 0.08 : 0.04),
-            border: Border.all(color: widget.primary ? ckRedHi.withValues(alpha: 0.6) : ckCream.withValues(alpha: 0.16)),
-            boxShadow: widget.primary && enabled
-                ? [BoxShadow(color: ckRed.withValues(alpha: _hover ? 0.55 : 0.35), blurRadius: _hover ? 28 : 18, offset: const Offset(0, 8))]
-                : null,
-          ),
-          child: content,
-        ),
-      ),
-    );
+    return expand ? SizedBox(width: double.infinity, child: b) : b;
   }
 }
 
@@ -376,30 +229,13 @@ class CkLine extends StatelessWidget {
   final IconData? icon;
 
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        children: [
-          if (icon != null) ...[Icon(icon, size: 13, color: valueColor ?? ckDim(0.5)), const SizedBox(width: 8)],
-          Expanded(child: Text(label, style: ckText(13, c: ckDim(muted ? 0.5 : 0.72)))),
-          Text(value, style: ckText(13.5, c: valueColor ?? ckDim(muted ? 0.6 : 0.92), w: FontWeight.w600)),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => SkKv(label: label, value: value, valueColor: valueColor ?? (muted ? ckDim(0.6) : null), icon: icon);
 }
 
 class CkHairline extends StatelessWidget {
   const CkHairline({super.key});
   @override
-  Widget build(BuildContext context) => Container(
-        height: 1,
-        margin: const EdgeInsets.symmetric(vertical: 12),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(colors: [ckCream.withValues(alpha: 0.0), ckCream.withValues(alpha: 0.14), ckCream.withValues(alpha: 0.0)]),
-        ),
-      );
+  Widget build(BuildContext context) => const SkHairline(margin: EdgeInsets.symmetric(vertical: 12));
 }
 
 /// Inline notice (error / info / success).
@@ -411,24 +247,27 @@ class CkNotice extends StatelessWidget {
   final Widget? action;
 
   @override
+  Widget build(BuildContext context) => SkNotice(text: text, color: color, icon: icon, action: action);
+}
+
+/// The three-stage checkout journey shared by the wizard, the XPay page and
+/// the confirmation page: Plan → Payment → Confirmation.
+class CkJourney extends StatelessWidget {
+  const CkJourney({super.key, required this.current});
+
+  /// 0 = plan, 1 = payment, 2 = confirmation, 3 = all done.
+  final int current;
+
+  static const steps = [SkStep('Plan'), SkStep('Payment'), SkStep('Confirmation')];
+
+  @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withValues(alpha: 0.30)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 15, color: color),
-          const SizedBox(width: 10),
-          Expanded(child: Text(text, style: ckText(12.5, c: color, h: 1.45))),
-          if (action != null) ...[const SizedBox(width: 10), action!],
-        ],
-      ),
-    );
+    return LayoutBuilder(builder: (context, c) {
+      return ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: SkStepper(steps: steps, current: current, compact: c.maxWidth < 420),
+      );
+    });
   }
 }
 
@@ -444,7 +283,17 @@ class CkSkeleton extends StatefulWidget {
 }
 
 class _CkSkeletonState extends State<CkSkeleton> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat();
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (skReduced(context)) {
+      _c.value = 0.5;
+    } else if (!_c.isAnimating) {
+      _c.repeat();
+    }
+  }
 
   @override
   void dispose() {

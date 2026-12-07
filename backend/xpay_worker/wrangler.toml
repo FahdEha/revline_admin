@@ -15,6 +15,7 @@ APP_URL = "https://revline.web.app/console"
 ALLOWED_ORIGINS = "https://revline.web.app,https://revline.firebaseapp.com,http://localhost:*,http://127.0.0.1:*"
 # REVLINE plan -> XPay price lookup key.
 PLAN_LOOKUP_KEYS = '{"standard":"standard_monthly","premium":"premium_monthly","enterprise":"enterprise_monthly"}'
+PLAN_LOOKUP_KEYS_YEARLY = '{"standard":"standard_yearly","premium":"premium_yearly","enterprise":"enterprise_yearly"}'
 
 # Secrets (never in this file) — set with `npx wrangler secret put <NAME>`:
 #   XPAY_SECRET_KEY            sk_test_... now, sk_live_... after XPay activates the account

@@ -1,4 +1,9 @@
 // lib/features/subscription/subscription_page.dart
+//
+// REVLINE subscription experience: plan pass, plan studio, billing ledger
+// and the checkout wizard. Presentation follows the Service Code page through
+// ui/sub_kit.dart. Billing rules (plan catalogue, unused-time credit, payment
+// submission, reconciliation, cancellation) are unchanged.
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -17,42 +22,31 @@ import '../../core/theme/app_colors.dart';
 import '../../core/utils.dart';
 import '../../data/models/model1.dart';
 import '../../providers/provider1.dart';
-import '../../shared/widgets/kit.dart';
 import '../../shared/widgets/toast.dart';
 import '../shell/app_shell.dart';
 import '../../core/i18n/i18n.dart';
 import 'billing/billing_api.dart';
+import 'ui/sub_kit.dart';
 
 // ───────────────────────── Tokens ─────────────────────────
-const _kBgAsset = 'assets/images/admin_bg_revline.png';
+const _ease = skEase;
+const _fast = skFast;
+const _med = skMed;
 
-const _ease = Curves.easeOutCubic;
-const _fast = Duration(milliseconds: 180);
-const _med = Duration(milliseconds: 320);
+const _red = skRed;
+const _redHi = skRedHi;
+const _up = skUp;
+const _down = skDown;
+const _gold = skGold;
+const _cyan = skCyan;
+const _plasma = skPlasma;
 
-const _red = Color(0xFFE0123F);
-const _redHi = Color(0xFFFF2E5F);
-const _wine = Color(0xFF0A0508);
-const _fillRedTop = Color(0xD85E0C26);
-const _fillRedBot = Color(0xEB2A0613);
-const _glassDarkTop = Color(0xC412080D);
-const _glassDarkBot = Color(0xD80A0508);
-const _up = Color(0xFF34D17A);
-const _down = Color(0xFFFF3B62);
-const _gold = Color(0xFFF2C46C);
-const _cyan = Color(0xFF56C8FF);
-const _plasma = Color(0xFFC06BFF);
-
-const _ink = Color(0xFF0A0508);
+const _ink = skInk;
 const _trialMs = 3 * 24 * 60 * 60 * 1000;
 
-TextStyle _pj(double s, {Color? c, FontWeight w = FontWeight.w500, double? ls, double? h}) =>
-    GoogleFonts.plusJakartaSans(fontSize: s, color: c ?? Colors.white, fontWeight: w, letterSpacing: ls, height: h);
+TextStyle _pj(double s, {Color? c, FontWeight w = FontWeight.w500, double? ls, double? h}) => skText(s, c: c, w: w, ls: ls, h: h);
 
-TextStyle _mono(double s, {Color? c, FontWeight w = FontWeight.w500, double? ls}) =>
-    GoogleFonts.jetBrainsMono(fontSize: s, color: c ?? Colors.white, fontWeight: w, letterSpacing: ls);
-
-Color _fade(Color c, double k) => c.withValues(alpha: math.min(1.0, math.max(0.0, c.a * k)));
+TextStyle _mono(double s, {Color? c, FontWeight w = FontWeight.w500, double? ls}) => skMono(s, c: c, w: w, ls: ls);
 
 // ───────────────────────── Plans ─────────────────────────
 class _PlanDef {
@@ -88,13 +82,7 @@ const _plans = <_PlanDef>[
     color: _cyan,
     icon: LucideIcons.wrench,
     branches: 1,
-    features: [
-      '1 branch',
-      'Unlimited customers',
-      'Basic custom appearance (logo)',
-      'Standard reports & exports',
-      'Email support · 48h response',
-    ],
+    features: ['1 branch', 'Unlimited customers', 'Basic custom appearance (logo)', 'Standard reports & exports', 'Email support · 48h response'],
   ),
   _PlanDef(
     key: 'premium',
@@ -105,13 +93,7 @@ const _plans = <_PlanDef>[
     icon: LucideIcons.star,
     branches: 2,
     popular: true,
-    features: [
-      'Everything in Standard',
-      'Up to 2 branches',
-      'Unlimited customers',
-      'Full custom appearance (logo, colors)',
-      'Priority support · 24h response',
-    ],
+    features: ['Everything in Standard', 'Up to 2 branches', 'Unlimited customers', 'Full custom appearance (logo, colors)', 'Priority support · 24h response'],
   ),
   _PlanDef(
     key: 'enterprise',
@@ -159,6 +141,22 @@ RevlinePlanInfo? revlinePlanInfo(String key) {
 
 int _planIndex(String k) => _plans.indexWhere((p) => p.key == k);
 int _priceFor(_PlanDef p, bool yearly) => yearly ? p.monthly * 10 : p.monthly;
+
+/// Price shown and charged for [p]: the XPay yearly price from the billing
+/// catalog when the Worker provides one, otherwise the existing rule above.
+/// Monthly prices are unchanged.
+int _displayPrice(_PlanDef p, bool yearly, Map<String, int> xpayYearly) {
+  final x = xpayYearly[p.key];
+  return yearly && x != null && x > 0 ? x : _priceFor(p, yearly);
+}
+
+/// Yearly savings line under a plan price (12 × monthly − yearly price).
+String _yearlyHint(_PlanDef def, int yearlyPrice) {
+  final saving = def.monthly * 12 - yearlyPrice;
+  if (saving == def.monthly * 2) return '2 months free · you save ${Fmt.egp(saving.toDouble())}';
+  if (saving > 0) return 'Billed yearly · saves ${Fmt.egp(saving.toDouble())}';
+  return 'Billed yearly · 12 months';
+}
 
 /// Mevcut dönemde kalan kullanılmamış değerin kredisi (plan değişiminde)
 double _creditFor(AppSubscription s, _PlanDef target) {
@@ -288,11 +286,7 @@ ${row('Date', created)}
 
 void _downloadReceipt(BuildContext ctx, AppPayment p, String merchant, String code) {
   try {
-    downloadTextFile(
-      fileName: 'revline_receipt_${p.invoice}.html',
-      content: _receiptHtml(p, merchant, code),
-      mimeType: 'text/html;charset=utf-8',
-    );
+    downloadTextFile(fileName: 'revline_receipt_${p.invoice}.html', content: _receiptHtml(p, merchant, code), mimeType: 'text/html;charset=utf-8');
     Toast.show(ctx, title: 'Receipt downloaded', message: '${p.invoice} · open it and use Print → Save as PDF.');
   } catch (e) {
     Toast.show(ctx, title: 'Download failed', message: '$e', tone: StatusTone.warning);
@@ -339,31 +333,36 @@ void _exportStatement(BuildContext ctx, List<AppPayment> list) {
 
 // ───────────────────────── Overlays ─────────────────────────
 Future<T?> _showSheet<T>(BuildContext context, Widget Function(BuildContext) builder) {
+  final reduced = skReduced(context);
   return showGeneralDialog<T>(
     context: context,
     barrierDismissible: true,
     barrierLabel: 'Close',
-    barrierColor: Colors.black.withValues(alpha: 0.65),
-    transitionDuration: const Duration(milliseconds: 420),
-    pageBuilder: (ctx, _, __) => builder(ctx),
+    barrierColor: Colors.black.withValues(alpha: 0.62),
+    transitionDuration: Duration(milliseconds: reduced ? 120 : 460),
+    pageBuilder: (ctx, _, _) => builder(ctx),
     transitionBuilder: (ctx, anim, _, child) {
       final fade = CurvedAnimation(parent: anim, curve: Curves.easeOut, reverseCurve: Curves.easeIn);
-      final move = CurvedAnimation(parent: anim, curve: _ease, reverseCurve: Curves.easeInCubic);
-      final pop = CurvedAnimation(parent: anim, curve: Curves.easeOutBack, reverseCurve: Curves.easeInCubic);
+      final move = CurvedAnimation(parent: anim, curve: Curves.easeOutQuart, reverseCurve: Curves.easeInCubic);
       return Stack(
         children: [
           Positioned.fill(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 10 * fade.value, sigmaY: 10 * fade.value),
-              child: const SizedBox.expand(),
+            child: AnimatedBuilder(
+              animation: fade,
+              builder: (_, _) => BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 12 * fade.value, sigmaY: 12 * fade.value),
+                child: const SizedBox.expand(),
+              ),
             ),
           ),
           FadeTransition(
             opacity: fade,
-            child: SlideTransition(
-              position: Tween<Offset>(begin: const Offset(0, 0.06), end: Offset.zero).animate(move),
-              child: ScaleTransition(scale: Tween<double>(begin: 0.94, end: 1).animate(pop), child: child),
-            ),
+            child: reduced
+                ? child
+                : SlideTransition(
+                    position: Tween<Offset>(begin: const Offset(0, 0.035), end: Offset.zero).animate(move),
+                    child: ScaleTransition(scale: Tween<double>(begin: 0.965, end: 1).animate(move), child: child),
+                  ),
           ),
         ],
       );
@@ -423,73 +422,62 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
 
     if (sub != null) _reconcile(sub, payments);
 
-    final primaryLabel = sub == null
-        ? 'Subscribe'
-        : (sub.isPaidLive ? 'Change plan' : (sub.state == 'trial' ? 'Subscribe now' : 'Reactivate'));
+    final primaryLabel = sub == null ? 'Subscribe' : (sub.isPaidLive ? 'Change plan' : (sub.state == 'trial' ? 'Subscribe now' : 'Reactivate'));
+
+    final def = sub == null ? null : _planByKey(sub.plan);
+    final glow = sub == null ? _red : (sub.isTrial ? _gold : (def?.color ?? _red));
 
     return Stack(
       fit: StackFit.passthrough,
       children: [
-        const Positioned.fill(child: _PageBackdrop()),
+        Positioned.fill(child: SkBackdrop(glow: glow)),
         PageBody(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SizedBox(height: 6),
-              _TopBar(
-                primaryLabel: primaryLabel,
-                onExport: () => _exportStatement(context, payments),
-                onPrimary: () => _scrollTo(_plansKey),
-              ),
+              _TopBar(primaryLabel: primaryLabel, onExport: () => _exportStatement(context, payments), onPrimary: () => _scrollTo(_plansKey)),
               const SizedBox(height: 22),
-              const _Title(),
-              const SizedBox(height: 24),
+              const SkTitle(lead: 'Plan & ', shine: 'billing', subtitle: 'Your plan, payments and receipts, all in one place.'),
+              const SizedBox(height: 26),
               if (sub == null)
                 (subAsync.hasError ? _ErrorBox(message: '${subAsync.error}') : const _Skeleton())
               else ...[
                 ..._banners(context, sub, payments),
-                _HeroRow(
-                  sub: sub,
-                  merchantName: name,
-                  code: code,
-                  onPlans: () => _scrollTo(_plansKey),
-                ),
-                const SizedBox(height: 24),
+                _HeroRow(sub: sub, merchantName: name, code: code, onPlans: () => _scrollTo(_plansKey)),
+                const SizedBox(height: 40),
                 Column(
                   key: _plansKey,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _SectionHead(
+                    SkSectionHead(
+                      index: '01',
                       title: sub.isPaidLive ? 'Plans' : 'Pick a plan and go live today',
                       subtitle: 'No contracts. Switch or cancel any time — unused time is credited.',
                       delay: const Duration(milliseconds: 220),
-                      trailing: _PeriodToggle(yearly: _yearly, onChanged: (v) => setState(() => _yearly = v)),
+                      trailing: _PeriodSwitch(yearly: _yearly, onChanged: (v) => setState(() => _yearly = v)),
                     ),
+                    const SizedBox(height: 18),
+                    _PlanStudio(sub: sub, yearly: _yearly),
                     const SizedBox(height: 14),
-                    _PlansGrid(sub: sub, yearly: _yearly),
+                    const _MethodsStrip(),
                   ],
                 ),
-                const SizedBox(height: 16),
-                const _MethodsStrip(),
-                const SizedBox(height: 24),
+                const SizedBox(height: 40),
                 Column(
                   key: _billingKey,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _SectionHead(
+                    SkSectionHead(
+                      index: '02',
                       title: 'Billing history',
                       subtitle: 'Every payment, with downloadable receipts.',
                       delay: const Duration(milliseconds: 420),
                       trailing: payments.isEmpty
                           ? null
-                          : _ActionPill(
-                        label: 'Export CSV',
-                        icon: LucideIcons.download,
-                        height: 38,
-                        onTap: () => _exportStatement(context, payments),
-                      ),
+                          : SkPill(label: 'Export CSV', icon: LucideIcons.download, height: 38, onTap: () => _exportStatement(context, payments)),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 18),
                     _BillingSection(
                       payments: payments,
                       filter: _filter,
@@ -501,7 +489,9 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
                   ],
                 ),
                 if (sub.isPaidLive) ...[
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 40),
+                  const SkSectionHead(index: '03', title: 'Subscription controls', delay: Duration(milliseconds: 520)),
+                  const SizedBox(height: 16),
                   _CancelZone(sub: sub),
                 ],
               ],
@@ -525,836 +515,98 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
     }
 
     if (st == 'verifying') {
-      items.add(_Banner(
-        icon: LucideIcons.clock,
-        color: _cyan,
-        title: 'Payment under review',
-        text:
-        'Your ${plan?.name ?? 'plan'} is already active. We are confirming your ${_methodLabel(linked?.method ?? '')} payment${linked != null && linked.reference.isNotEmpty ? ' (${linked.reference})' : ''}.',
-      ));
+      items.add(
+        _Banner(
+          icon: LucideIcons.clock,
+          color: _cyan,
+          title: 'Payment under review',
+          text:
+              'Your ${plan?.name ?? 'plan'} is already active. We are confirming your ${_methodLabel(linked?.method ?? '')} payment${linked != null && linked.reference.isNotEmpty ? ' (${linked.reference})' : ''}.',
+        ),
+      );
     }
     if (st == 'cancelling') {
-      items.add(_Banner(
-        icon: LucideIcons.alertTriangle,
-        color: _gold,
-        title: 'Cancellation scheduled',
-        text: 'Your plan stays active until ${_fmtDate(sub.cancelAt)}. Changed your mind? You can resume any time before then.',
-        actionLabel: 'Resume',
-        onAction: () async {
-          try {
-            await ref.read(subscriptionActionsProvider).resume();
-            if (context.mounted) Toast.show(context, title: 'Subscription resumed', message: 'Your plan will keep going.');
-          } catch (e) {
-            if (context.mounted) Toast.show(context, title: 'Could not resume', message: '$e', tone: StatusTone.warning);
-          }
-        },
-      ));
+      items.add(
+        _Banner(
+          icon: LucideIcons.alertTriangle,
+          color: _gold,
+          title: 'Cancellation scheduled',
+          text: 'Your plan stays active until ${_fmtDate(sub.cancelAt)}. Changed your mind? You can resume any time before then.',
+          actionLabel: 'Resume',
+          onAction: () async {
+            try {
+              await ref.read(subscriptionActionsProvider).resume();
+              if (context.mounted) Toast.show(context, title: 'Subscription resumed', message: 'Your plan will keep going.');
+            } catch (e) {
+              if (context.mounted) Toast.show(context, title: 'Could not resume', message: '$e', tone: StatusTone.warning);
+            }
+          },
+        ),
+      );
     }
     if (st == 'active' && daysLeft <= 7 && daysLeft >= 0) {
-      items.add(_Banner(
-        icon: LucideIcons.alertTriangle,
-        color: _gold,
-        title: daysLeft <= 1 ? 'Your plan ends today' : 'Your plan ends in $daysLeft days',
-        text: 'Renew now so your service code and console never pause.',
-        actionLabel: 'Renew',
-        onAction: () => _openCheckout(context, plan: sub.plan, yearly: sub.period == 'yearly'),
-      ));
+      items.add(
+        _Banner(
+          icon: LucideIcons.alertTriangle,
+          color: _gold,
+          title: daysLeft <= 1 ? 'Your plan ends today' : 'Your plan ends in $daysLeft days',
+          text: 'Renew now so your service code and console never pause.',
+          actionLabel: 'Renew',
+          onAction: () => _openCheckout(context, plan: sub.plan, yearly: sub.period == 'yearly'),
+        ),
+      );
     }
     if (st == 'trial' && sub.trialEnd > 0) {
       final left = ((sub.trialEnd - _now()) / 86400000).ceil();
       if (left <= 1) {
-        items.add(_Banner(
-          icon: LucideIcons.clock,
-          color: _gold,
-          title: 'Your trial ends soon',
-          text: 'Subscribe before it ends to keep your customers, vehicles and data connected.',
-          actionLabel: 'Subscribe',
-          onAction: () => _openCheckout(context, plan: 'premium'),
-        ));
+        items.add(
+          _Banner(
+            icon: LucideIcons.clock,
+            color: _gold,
+            title: 'Your trial ends soon',
+            text: 'Subscribe before it ends to keep your customers, vehicles and data connected.',
+            actionLabel: 'Subscribe',
+            onAction: () => _openCheckout(context, plan: 'premium'),
+          ),
+        );
       }
     }
     if (st == 'trial_expired' || st == 'expired') {
-      items.add(_Banner(
-        icon: LucideIcons.xCircle,
-        color: _down,
-        title: st == 'expired' ? 'Your subscription has expired' : 'Your free trial has ended',
-        text: 'Your console is locked and your service code is paused. Subscribe to unlock everything instantly — your data is safe.',
-        actionLabel: 'Subscribe',
-        onAction: () => _openCheckout(context, plan: sub.isTrial ? 'premium' : sub.plan),
-      ));
+      items.add(
+        _Banner(
+          icon: LucideIcons.xCircle,
+          color: _down,
+          title: st == 'expired' ? 'Your subscription has expired' : 'Your free trial has ended',
+          text: 'Your console is locked and your service code is paused. Subscribe to unlock everything instantly — your data is safe.',
+          actionLabel: 'Subscribe',
+          onAction: () => _openCheckout(context, plan: sub.isTrial ? 'premium' : sub.plan),
+        ),
+      );
     }
     if (payments.isNotEmpty && payments.first.isRejected && !sub.provisional) {
       final p = payments.first;
-      items.add(_Banner(
-        icon: LucideIcons.xCircle,
-        color: _down,
-        title: 'Your last payment was rejected',
-        text: p.note.isEmpty ? '${p.invoice} could not be confirmed. Please try again or contact support.' : '${p.invoice}: ${p.note}',
-        actionLabel: 'Pay again',
-        onAction: () => _openCheckout(context, plan: p.plan, yearly: p.period == 'yearly'),
-      ));
+      items.add(
+        _Banner(
+          icon: LucideIcons.xCircle,
+          color: _down,
+          title: 'Your last payment was rejected',
+          text: p.note.isEmpty ? '${p.invoice} could not be confirmed. Please try again or contact support.' : '${p.invoice}: ${p.note}',
+          actionLabel: 'Pay again',
+          onAction: () => _openCheckout(context, plan: p.plan, yearly: p.period == 'yearly'),
+        ),
+      );
     }
 
     return [
       for (var i = 0; i < items.length; i++) ...[
-        _Glass(
-          radius: 22,
-          tint: items[i].color,
+        _AlertCard(
+          banner: items[i],
           delay: Duration(milliseconds: 80 + i * 60),
-          padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
-          child: items[i],
         ),
         const SizedBox(height: 12),
       ],
+      if (items.isNotEmpty) const SizedBox(height: 8),
     ];
-  }
-}
-
-// ───────────────────────── Backdrop (Static) ─────────────────────────
-class _PageBackdrop extends StatelessWidget {
-  const _PageBackdrop();
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: RepaintBoundary(
-        child: LayoutBuilder(builder: (context, c) {
-          final w = c.maxWidth.isFinite ? c.maxWidth : 1200.0;
-          final imgH = math.min(860.0, math.max(400.0, w * 0.58));
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              const ColoredBox(color: _wine),
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                height: imgH,
-                child: ClipRect(
-                  child: RtlMirror(child: Image.asset(
-                    _kBgAsset,
-                    fit: BoxFit.cover,
-                    alignment: Alignment.topCenter,
-                    filterQuality: FilterQuality.medium,
-                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                  )),
-                ),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                height: imgH,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [_wine.withValues(alpha: 0.0), _wine.withValues(alpha: 0.22), _wine.withValues(alpha: 0.82), _wine],
-                      stops: const [0, 0.40, 0.84, 1],
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                height: imgH,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      colors: [_wine.withValues(alpha: 0.76), _wine.withValues(alpha: 0.32), _wine.withValues(alpha: 0.0)],
-                      stops: const [0, 0.36, 0.70],
-                    ),
-                  ),
-                ),
-              ),
-              const Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: RadialGradient(
-                      center: Alignment(0.95, 1.0),
-                      radius: 0.95,
-                      colors: [Color(0x40B10E36), Color(0x00B10E36)],
-                    ),
-                  ),
-                ),
-              ),
-              const Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: RadialGradient(
-                      center: Alignment(-1.0, 0.15),
-                      radius: 0.6,
-                      colors: [Color(0x1CE0123F), Color(0x00E0123F)],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          );
-        }),
-      ),
-    );
-  }
-}
-
-// ───────────────────────── Glass primitives ─────────────────────────
-class _Glass extends StatefulWidget {
-  const _Glass({
-    super.key,
-    required this.child,
-    this.radius = 22,
-    this.padding = EdgeInsets.zero,
-    this.tint,
-    this.blur = 28,
-    this.shadow = true,
-    this.useBlur = true,
-    this.delay = Duration.zero,
-    this.dy = 16,
-    this.onTap,
-    this.active = false,
-    this.enter = true,
-  });
-
-  final Widget child;
-  final double radius;
-  final EdgeInsets padding;
-  final Color? tint;
-  final double blur;
-  final bool shadow;
-  final bool useBlur;
-  final Duration delay;
-  final double dy;
-  final VoidCallback? onTap;
-  final bool active;
-  final bool enter;
-
-  @override
-  State<_Glass> createState() => _GlassState();
-}
-
-class _GlassState extends State<_Glass> with TickerProviderStateMixin {
-  late final AnimationController _in;
-  late final Animation<double> _enter;
-  late final AnimationController _hv;
-  late final AnimationController _pr;
-  late final AnimationController _ac;
-
-  @override
-  void initState() {
-    super.initState();
-    final total = 700 + widget.delay.inMilliseconds;
-    _in = AnimationController(vsync: this, duration: Duration(milliseconds: total));
-    _enter = CurvedAnimation(parent: _in, curve: Interval(widget.delay.inMilliseconds / total, 1, curve: Curves.easeOutCubic));
-    _hv = AnimationController(vsync: this, duration: const Duration(milliseconds: 240));
-    _pr = AnimationController(vsync: this, duration: const Duration(milliseconds: 120));
-    _ac = AnimationController(vsync: this, duration: const Duration(milliseconds: 400), value: widget.active ? 1 : 0);
-    if (widget.enter) {
-      _in.forward();
-    } else {
-      _in.value = 1;
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant _Glass old) {
-    super.didUpdateWidget(old);
-    if (old.active != widget.active) {
-      widget.active ? _ac.forward() : _ac.reverse();
-    }
-  }
-
-  @override
-  void dispose() {
-    _in.dispose();
-    _hv.dispose();
-    _pr.dispose();
-    _ac.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tappable = widget.onTap != null;
-    Widget out = AnimatedBuilder(
-      animation: Listenable.merge([_enter, _hv, _pr, _ac]),
-      builder: (context, _) {
-        final t = math.min(1.0, math.max(0.0, _enter.value));
-        final h = Curves.easeOut.transform(_hv.value);
-        final p = _pr.value;
-        final ac = Curves.easeOutCubic.transform(_ac.value);
-        final r = BorderRadius.circular(widget.radius);
-
-        Color top;
-        Color bottom;
-        final tint = widget.tint;
-        if (tint != null) {
-          top = Color.lerp(_glassDarkTop, tint, 0.24 + 0.05 * h)!;
-          bottom = Color.lerp(_glassDarkBot, tint, 0.07)!;
-        } else {
-          top = Color.lerp(_glassDarkTop, Colors.white, 0.05 + 0.03 * h)!;
-          bottom = Color.lerp(_glassDarkBot, Colors.white, 0.015 + 0.01 * h)!;
-        }
-        top = Color.lerp(top, _fillRedTop, ac)!;
-        bottom = Color.lerp(bottom, _fillRedBot, ac)!;
-        top = _fade(top, t);
-        bottom = _fade(bottom, t);
-
-        final sigma = math.max(0.001, widget.blur * t);
-
-        Widget body = DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [top, bottom]),
-          ),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: const Alignment(0, -0.1),
-                colors: [Colors.white.withValues(alpha: 0.04 * t), Colors.white.withValues(alpha: 0)],
-              ),
-            ),
-            child: Padding(
-              padding: widget.padding,
-              child: Opacity(opacity: t, child: widget.child),
-            ),
-          ),
-        );
-        if (widget.useBlur) {
-          body = BackdropFilter(filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma), child: body);
-        }
-        body = ClipRRect(borderRadius: r, child: body);
-        body = CustomPaint(
-          painter: _ShadowPainter(
-            radius: widget.radius,
-            alpha: widget.shadow ? 0.36 * t * (1 + 0.25 * h) : 0,
-            color: Color.lerp(Colors.black, _red, ac * 0.55)!,
-          ),
-          foregroundPainter: _BevelPainter(radius: widget.radius, alpha: t, tint: tint, mix: ac, boost: h),
-          child: body,
-        );
-        return Transform.translate(
-          offset: Offset(0, (1 - t) * widget.dy - h * 1.5),
-          child: Transform.scale(scale: 1 - p * 0.012, child: body),
-        );
-      },
-    );
-
-    if (tappable) {
-      out = MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => _hv.forward(),
-        onExit: (_) => _hv.reverse(),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (_) => _pr.forward(),
-          onTapUp: (_) => _pr.reverse(),
-          onTapCancel: () => _pr.reverse(),
-          onTap: widget.onTap,
-          child: out,
-        ),
-      );
-    }
-    return out;
-  }
-}
-
-class _ShadowPainter extends CustomPainter {
-  const _ShadowPainter({required this.radius, required this.alpha, required this.color});
-  final double radius;
-  final double alpha;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (alpha <= 0.003) return;
-    final rr = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius));
-    final clip = Path()
-      ..fillType = PathFillType.evenOdd
-      ..addRect(Rect.fromLTWH(-90, -90, size.width + 180, size.height + 180))
-      ..addRRect(rr);
-    canvas.save();
-    canvas.clipPath(clip);
-    canvas.drawRRect(
-      rr.shift(const Offset(0, 12)),
-      Paint()
-        ..color = color.withValues(alpha: math.min(1.0, math.max(0.0, alpha)))
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16),
-    );
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _ShadowPainter o) => o.radius != radius || o.alpha != alpha || o.color != color;
-}
-
-class _BevelPainter extends CustomPainter {
-  const _BevelPainter({required this.radius, required this.alpha, this.tint, this.mix = 0, this.boost = 0});
-  final double radius;
-  final double alpha;
-  final Color? tint;
-  final double mix;
-  final double boost;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (alpha <= 0.003 || size.isEmpty) return;
-    final rect = Offset.zero & size;
-    var base = Colors.white;
-    if (tint != null) base = Color.lerp(base, tint!, 0.30)!;
-    base = Color.lerp(base, _redHi, math.min(1.0, math.max(0.0, mix)))!;
-    final strong = (0.26 + 0.22 * mix + 0.08 * boost) * alpha;
-
-    final outer = RRect.fromRectAndRadius(rect.deflate(0.5), Radius.circular(math.max(0, radius - 0.5)));
-    canvas.drawRRect(
-      outer,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.1
-        ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            base.withValues(alpha: strong),
-            base.withValues(alpha: 0.045 * alpha),
-            base.withValues(alpha: 0.03 * alpha),
-            base.withValues(alpha: strong * 0.5),
-          ],
-          stops: const [0, 0.38, 0.62, 1],
-        ).createShader(rect),
-    );
-
-    final inner = RRect.fromRectAndRadius(rect.deflate(1.7), Radius.circular(math.max(0, radius - 1.7)));
-    canvas.drawRRect(
-      inner,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Colors.white.withValues(alpha: 0.085 * alpha),
-            Colors.white.withValues(alpha: 0),
-            Colors.black.withValues(alpha: 0.12 * alpha),
-          ],
-          stops: const [0, 0.5, 1],
-        ).createShader(rect),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _BevelPainter o) =>
-      o.radius != radius || o.alpha != alpha || o.mix != mix || o.boost != boost || o.tint != tint;
-}
-
-// ───────────────────────── Animated primitives ─────────────────────────
-class _FadeSlide extends StatefulWidget {
-  const _FadeSlide({required this.child, this.delay = Duration.zero, this.dy = 18});
-
-  final Widget child;
-  final Duration delay;
-  final double dy;
-
-  @override
-  State<_FadeSlide> createState() => _FadeSlideState();
-}
-
-class _FadeSlideState extends State<_FadeSlide> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 640));
-  late final Animation<double> _a = CurvedAnimation(parent: _c, curve: Curves.easeOutCubic);
-
-  @override
-  void initState() {
-    super.initState();
-    Future.delayed(widget.delay, () {
-      if (mounted) _c.forward();
-    });
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _a,
-      builder: (context, child) => Opacity(
-        opacity: _a.value,
-        child: Transform.translate(
-          offset: Offset(0, (1 - _a.value) * widget.dy),
-          child: child,
-        ),
-      ),
-      child: widget.child,
-    );
-  }
-}
-
-class _CountUp extends StatelessWidget {
-  const _CountUp({required this.value, required this.format, required this.style});
-  final double value;
-  final String Function(double) format;
-  final TextStyle style;
-
-  @override
-  Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: 0, end: value),
-      duration: const Duration(milliseconds: 1100),
-      curve: _ease,
-      builder: (_, v, __) => Text(format(v), style: style),
-    );
-  }
-}
-
-class _PulseDot extends StatefulWidget {
-  const _PulseDot({required this.color, this.size = 6});
-  final Color color;
-  final double size;
-
-  @override
-  State<_PulseDot> createState() => _PulseDotState();
-}
-
-class _PulseDotState extends State<_PulseDot> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600))..repeat();
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = widget.size;
-    return SizedBox(
-      width: s * 3,
-      height: s * 3,
-      child: AnimatedBuilder(
-        animation: _c,
-        builder: (_, __) {
-          final t = _c.value;
-          return Stack(
-            alignment: Alignment.center,
-            children: [
-              Container(
-                width: s + (s * 2) * t,
-                height: s + (s * 2) * t,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: widget.color.withValues(alpha: 0.35 * (1 - t))),
-              ),
-              Container(width: s, height: s, decoration: BoxDecoration(shape: BoxShape.circle, color: widget.color)),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _BreathingGlow extends StatefulWidget {
-  const _BreathingGlow({required this.color, required this.size});
-  final Color color;
-  final double size;
-
-  @override
-  State<_BreathingGlow> createState() => _BreathingGlowState();
-}
-
-class _BreathingGlowState extends State<_BreathingGlow> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 3200))..repeat(reverse: true);
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: AnimatedBuilder(
-        animation: _c,
-        builder: (context, _) {
-          final t = Curves.easeInOut.transform(_c.value);
-          return Container(
-            width: widget.size,
-            height: widget.size,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: RadialGradient(
-                colors: [
-                  widget.color.withValues(alpha: 0.12 + 0.10 * t),
-                  Colors.transparent,
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _ShineText extends StatefulWidget {
-  const _ShineText(this.text, this.style);
-  final String text;
-  final TextStyle style;
-
-  @override
-  State<_ShineText> createState() => _ShineTextState();
-}
-
-class _ShineTextState extends State<_ShineText> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 4200))..repeat();
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (context, _) {
-        final t = _c.value;
-        return ShaderMask(
-          blendMode: BlendMode.srcIn,
-          shaderCallback: (r) => LinearGradient(
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
-            colors: const [Color(0xFFC4153F), Color(0xFFFF4D78), Color(0xFFC4153F)],
-            stops: [math.max(0.0, t - 0.35), t, math.min(1.0, t + 0.35)],
-            tileMode: TileMode.clamp,
-          ).createShader(r),
-          child: Text(widget.text, style: widget.style.copyWith(color: Colors.white)),
-        );
-      },
-    );
-  }
-}
-
-class _ActionPill extends StatefulWidget {
-  const _ActionPill({
-    required this.label,
-    required this.onTap,
-    this.icon,
-    this.trailingIcon,
-    this.primary = false,
-    this.height = 44,
-    this.spin = false,
-  });
-
-  final String label;
-  final FutureOr<void> Function()? onTap;
-  final IconData? icon;
-  final IconData? trailingIcon;
-  final bool primary;
-  final double height;
-  final bool spin;
-
-  @override
-  State<_ActionPill> createState() => _ActionPillState();
-}
-
-class _ActionPillState extends State<_ActionPill> with TickerProviderStateMixin {
-  late final AnimationController _sh = AnimationController(vsync: this, duration: const Duration(milliseconds: 3400));
-  late final AnimationController _sp = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
-  bool _hover = false;
-  bool _down = false;
-  bool _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.primary) _sh.repeat();
-    if (widget.spin) _sp.repeat();
-  }
-
-  @override
-  void didUpdateWidget(covariant _ActionPill old) {
-    super.didUpdateWidget(old);
-    if (widget.primary && !_sh.isAnimating) {
-      _sh.repeat();
-    } else if (!widget.primary && _sh.isAnimating) {
-      _sh.stop();
-    }
-    if (old.spin != widget.spin) {
-      if (widget.spin) {
-        _sp.repeat();
-      } else {
-        _sp.stop();
-        _sp.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _sh.dispose();
-    _sp.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final r = widget.height / 2;
-    final primary = widget.primary;
-    final enabled = widget.onTap != null && !_busy;
-
-    final content = Row(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        if (_busy) ...[
-          const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
-          const SizedBox(width: 9),
-        ] else if (widget.icon != null) ...[
-          RotationTransition(
-            turns: _sp,
-            child: Icon(widget.icon, size: 15, color: Colors.white.withValues(alpha: primary || _hover ? 1 : 0.86)),
-          ),
-          const SizedBox(width: 9),
-        ],
-        Flexible(
-          child: Text(
-            widget.label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: _pj(12.5, c: Colors.white.withValues(alpha: primary || _hover ? 1 : 0.9), w: FontWeight.w600),
-          ),
-        ),
-        if (widget.trailingIcon != null) ...[
-          const SizedBox(width: 8),
-          Icon(widget.trailingIcon, size: 14, color: Colors.white.withValues(alpha: primary || _hover ? 1 : 0.86)),
-        ],
-      ],
-    );
-
-    return AnimatedOpacity(
-      duration: _fast,
-      opacity: widget.onTap == null ? 0.42 : 1,
-      child: MouseRegion(
-        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: enabled ? (_) => setState(() => _down = true) : null,
-          onTapUp: enabled ? (_) => setState(() => _down = false) : null,
-          onTapCancel: () => setState(() => _down = false),
-          onTap: enabled
-              ? () async {
-            setState(() => _busy = true);
-            try {
-              await widget.onTap!();
-            } finally {
-              if (mounted) setState(() => _busy = false);
-            }
-          }
-              : null,
-          child: AnimatedScale(
-            scale: _down ? 0.97 : 1,
-            duration: const Duration(milliseconds: 120),
-            curve: _ease,
-            child: AnimatedContainer(
-              duration: _med,
-              curve: _ease,
-              height: widget.height,
-              transform: Matrix4.translationValues(0, _hover && enabled ? -1.5 : 0, 0),
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(r),
-                color: primary ? null : Colors.black.withValues(alpha: _hover ? 0.46 : 0.34),
-                gradient: primary
-                    ? LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: _hover
-                      ? const [Color(0xFFDD1A4D), Color(0xFF960F30)]
-                      : const [Color(0xFFC4153F), Color(0xFF7E0D29)],
-                )
-                    : null,
-                border: primary ? null : Border.all(color: Colors.white.withValues(alpha: _hover ? 0.16 : 0.08)),
-                boxShadow: primary
-                    ? [
-                  BoxShadow(
-                    color: _red.withValues(alpha: _hover ? 0.45 : 0.30),
-                    blurRadius: _hover ? 26 : 18,
-                    offset: const Offset(0, 6),
-                    spreadRadius: -4,
-                  ),
-                ]
-                    : const [],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(r),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    if (primary)
-                      Positioned.fill(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: const Alignment(0, 0.1),
-                              colors: [Colors.white.withValues(alpha: 0.20), Colors.white.withValues(alpha: 0)],
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (primary)
-                      Positioned.fill(
-                        child: LayoutBuilder(builder: (context, c) {
-                          return AnimatedBuilder(
-                            animation: _sh,
-                            builder: (context, _) {
-                              final x = -90 + (c.maxWidth + 180) * Curves.easeInOut.transform(_sh.value);
-                              return Transform.translate(
-                                offset: Offset(x, 0),
-                                child: Align(
-                                  alignment: AlignmentDirectional.centerStart,
-                                  child: Transform(
-                                    transform: Matrix4.skewX(-0.35),
-                                    child: Container(
-                                      width: 44,
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          colors: [
-                                            Colors.white.withValues(alpha: 0),
-                                            Colors.white.withValues(alpha: 0.22),
-                                            Colors.white.withValues(alpha: 0),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
-                          );
-                        }),
-                      ),
-                    content,
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 
@@ -1367,83 +619,28 @@ class _TopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _FadeSlide(
+    final narrow = MediaQuery.sizeOf(context).width < 520;
+    return SkFadeSlide(
       dy: 10,
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          _ActionPill(label: 'Export statement', icon: LucideIcons.download, height: 40, onTap: onExport),
-          const Spacer(),
-          _ActionPill(label: primaryLabel, trailingIcon: LucideIcons.arrowRight, primary: true, height: 40, onTap: onPrimary),
+          Flexible(
+            child: SkPill(label: narrow ? 'Statement' : 'Export statement', icon: LucideIcons.download, height: 40, onTap: onExport),
+          ),
+          const SizedBox(width: 12),
+          Flexible(
+            child: SkPill(label: primaryLabel, trailingIcon: LucideIcons.arrowRight, primary: true, height: 40, onTap: onPrimary),
+          ),
         ],
       ),
     );
   }
 }
 
-class _Title extends StatelessWidget {
-  const _Title();
-
-  @override
-  Widget build(BuildContext context) {
-    final style = _pj(40, c: const Color(0xFFF5F2F4), w: FontWeight.w700, ls: -1.4, h: 1.05);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _FadeSlide(
-          delay: const Duration(milliseconds: 60),
-          dy: 16,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Text('Account ', style: style),
-              _ShineText('subscription', style),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        _FadeSlide(
-          delay: const Duration(milliseconds: 160),
-          dy: 12,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: Text(
-              'Your plan, payments and receipts, all in one place.',
-              style: _pj(13, c: Colors.white.withValues(alpha: 0.6), w: FontWeight.w400, h: 1.5),
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        TweenAnimationBuilder<double>(
-          tween: Tween<double>(begin: 0, end: 1),
-          duration: const Duration(milliseconds: 1100),
-          curve: Curves.easeOutCubic,
-          builder: (context, t, _) => Container(
-            width: 8 + 38 * t,
-            height: 3,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(3),
-              gradient: const LinearGradient(colors: [_red, _redHi]),
-              boxShadow: [BoxShadow(color: _red.withValues(alpha: 0.5 * t), blurRadius: 10)],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-// ───────────────────────── Banner ─────────────────────────
-class _Banner extends StatelessWidget {
-  const _Banner({
-    required this.icon,
-    required this.color,
-    required this.title,
-    required this.text,
-    this.actionLabel,
-    this.onAction,
-  });
+// ───────────────────────── Alerts ─────────────────────────
+class _Banner {
+  const _Banner({required this.icon, required this.color, required this.title, required this.text, this.actionLabel, this.onAction});
 
   final IconData icon;
   final Color color;
@@ -1451,42 +648,96 @@ class _Banner extends StatelessWidget {
   final String text;
   final String? actionLabel;
   final FutureOr<void> Function()? onAction;
+}
+
+class _AlertCard extends StatelessWidget {
+  const _AlertCard({required this.banner, required this.delay});
+  final _Banner banner;
+  final Duration delay;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.16),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: color.withValues(alpha: 0.35)),
+    final b = banner;
+    return SkGlass(
+      radius: 16,
+      tint: b.color,
+      delay: delay,
+      // No IntrinsicHeight here: the LayoutBuilder below cannot report
+      // intrinsic sizes (it collapses to 0 in release builds).
+      child: Stack(
+        children: [
+          PositionedDirectional(
+            start: 0,
+            top: 0,
+            bottom: 0,
+            width: 4,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [b.color, b.color.withValues(alpha: 0.2)]),
+              ),
+            ),
           ),
-          child: Icon(icon, size: 17, color: color),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: _pj(14, c: Colors.white, w: FontWeight.w700)),
-              const SizedBox(height: 2),
-              Text(text, style: _pj(11.5, c: Colors.white.withValues(alpha: 0.62), w: FontWeight.w400, h: 1.45)),
-            ],
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(20, 14, 14, 14),
+            child: LayoutBuilder(
+              builder: (context, c) {
+                final text = Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SkPop(
+                      delay: delay + const Duration(milliseconds: 160),
+                      child: SkIconTile(icon: b.icon, color: b.color, size: 38),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            b.title,
+                            style: _pj(14, c: Colors.white, w: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            b.text,
+                            style: _pj(11.5, c: Colors.white.withValues(alpha: 0.62), w: FontWeight.w400, h: 1.45),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+                final action = (b.actionLabel != null && b.onAction != null)
+                    ? SkPill(label: b.actionLabel!, primary: true, height: 36, trailingIcon: LucideIcons.arrowRight, onTap: b.onAction)
+                    : null;
+                if (action == null) return text;
+                if (c.maxWidth < 520) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      text,
+                      const SizedBox(height: 12),
+                      Align(alignment: AlignmentDirectional.centerEnd, child: action),
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: text),
+                    const SizedBox(width: 14),
+                    action,
+                  ],
+                );
+              },
+            ),
           ),
-        ),
-        if (actionLabel != null && onAction != null) ...[
-          const SizedBox(width: 12),
-          _ActionPill(label: actionLabel!, primary: true, height: 36, onTap: onAction),
         ],
-      ],
+      ),
     );
   }
 }
 
-// ───────────────────────── Hero & Usage ─────────────────────────
+// ───────────────────────── Hero: plan pass + usage ─────────────────────────
 class _HeroRow extends StatelessWidget {
   const _HeroRow({required this.sub, required this.merchantName, required this.code, required this.onPlans});
   final AppSubscription sub;
@@ -1496,30 +747,41 @@ class _HeroRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hero = _Hero(sub: sub, merchantName: merchantName, code: code, onPlans: onPlans);
+    final pass = _PlanPass(sub: sub, merchantName: merchantName, code: code, onPlans: onPlans);
     final usage = _UsageCard(sub: sub);
-    return LayoutBuilder(builder: (context, c) {
-      if (c.maxWidth >= 1050) {
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(flex: 60, child: hero),
-            const SizedBox(width: 16),
-            Expanded(flex: 40, child: usage),
-          ],
-        );
-      }
-      return Column(children: [hero, const SizedBox(height: 16), usage]);
-    });
+    return LayoutBuilder(
+      builder: (context, c) {
+        if (c.maxWidth >= 1080) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 62, child: pass),
+              const SizedBox(width: 16),
+              Expanded(flex: 38, child: usage),
+            ],
+          );
+        }
+        return Column(children: [pass, const SizedBox(height: 16), usage]);
+      },
+    );
   }
 }
 
-class _Hero extends ConsumerWidget {
-  const _Hero({required this.sub, required this.merchantName, required this.code, required this.onPlans});
+class _PlanPass extends ConsumerWidget {
+  const _PlanPass({required this.sub, required this.merchantName, required this.code, required this.onPlans});
   final AppSubscription sub;
   final String merchantName;
   final String code;
   final VoidCallback onPlans;
+
+  Future<void> _resume(BuildContext context, WidgetRef ref) async {
+    try {
+      await ref.read(subscriptionActionsProvider).resume();
+      if (context.mounted) Toast.show(context, title: 'Subscription resumed', message: 'Your plan will keep going.');
+    } catch (e) {
+      if (context.mounted) Toast.show(context, title: 'Could not resume', message: '$e', tone: StatusTone.warning);
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1533,11 +795,16 @@ class _Hero extends ConsumerWidget {
     final end = sub.endMs;
     final daysLeft = end > 0 ? math.max(0, ((end - now) / 86400000).ceil()) : 0;
 
-    Widget body;
+    late final Widget identity;
+    late final Widget meter;
+    late final Widget track;
+    late final Widget facts;
+    late final List<Widget> actions;
+
     if (trial) {
       final expired = st == 'trial_expired';
-      final progress = expired ? 1.0 : (sub.trialEnd > 0 ? (1 - (sub.trialEnd - now) / _trialMs).clamp(0.0, 1.0) : 0.0);
-      body = Column(
+      final start = sub.trialEnd > 0 ? sub.trialEnd - _trialMs : 0;
+      identity = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
@@ -1551,131 +818,102 @@ class _Hero extends ConsumerWidget {
                 : 'You are on the free trial with every feature enabled. Subscribe before it ends to keep your service code and data live.',
             style: _pj(12.5, c: Colors.white.withValues(alpha: 0.62), w: FontWeight.w400, h: 1.5),
           ),
-          const SizedBox(height: 20),
-          if (!expired && sub.trialEnd > 0) _Countdown(endMs: sub.trialEnd, color: accent),
-          if (!expired && sub.trialEnd > 0) const SizedBox(height: 14),
-          _ProgressBar(value: progress, color: expired ? _down : accent),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Text(expired ? 'Ended ${_fmtDate(sub.trialEnd)}' : 'Trial progress', style: _pj(10.5, c: Colors.white.withValues(alpha: 0.5))),
-              const Spacer(),
-              Text(expired ? 'Expired' : 'Ends ${_fmtDate(sub.trialEnd)}', style: _mono(10, c: expired ? _down : accent)),
-            ],
-          ),
-          const SizedBox(height: 20),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              _ActionPill(label: 'Subscribe now', icon: LucideIcons.zap, primary: true, onTap: () => _openCheckout(context, plan: 'premium')),
-              _ActionPill(label: 'Compare plans', trailingIcon: LucideIcons.arrowRight, onTap: onPlans),
-            ],
-          ),
         ],
       );
+      meter = (!expired && sub.trialEnd > 0) ? _Countdown(endMs: sub.trialEnd, color: accent) : const SizedBox.shrink();
+      track = _PeriodTrack(
+        startMs: start,
+        endMs: sub.trialEnd,
+        color: expired ? _down : accent,
+        startLabel: 'Trial progress',
+        endLabel: expired ? 'Expired' : 'Ends ${_fmtDate(sub.trialEnd)}',
+        finished: expired,
+      );
+      facts = const SizedBox.shrink();
+      actions = [
+        SkPill(
+          label: 'Subscribe now',
+          icon: LucideIcons.zap,
+          primary: true,
+          onTap: () => _openCheckout(context, plan: 'premium'),
+        ),
+        SkPill(label: 'Compare plans', trailingIcon: LucideIcons.arrowRight, onTap: onPlans),
+      ];
     } else {
       final total = (sub.periodStart > 0 && end > sub.periodStart) ? end - sub.periodStart : (sub.period == 'yearly' ? 365 : 30) * 86400000;
-      final progress = live ? (1 - (end - now) / total).clamp(0.0, 1.0) : 1.0;
       final price = def == null ? 0 : _priceFor(def, sub.period == 'yearly');
       final endLabel = st == 'cancelling' ? 'Ends on' : (live ? 'Renews on' : 'Ended on');
 
-      final ring = _Ring(
-        progress: progress,
-        color: live ? accent : _down,
-        size: 152,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _CountUp(value: daysLeft.toDouble(), format: (v) => '${v.round()}', style: _pj(38, c: Colors.white, w: FontWeight.w700, ls: -1)),
-            Text(live ? 'days left' : 'expired', style: _pj(11, c: Colors.white.withValues(alpha: 0.5))),
-          ],
-        ),
-      );
-
-      final details = Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      identity = Row(
         children: [
-          Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: accent.withValues(alpha: 0.35)),
+          SkIconTile(icon: def?.icon ?? LucideIcons.star, color: accent, size: 52, glow: live),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${def?.name ?? sub.plan} plan',
+                  style: _pj(28, c: Colors.white, w: FontWeight.w700, ls: -0.8),
                 ),
-                child: Icon(def?.icon ?? LucideIcons.star, size: 17, color: accent),
-              ),
-              const SizedBox(width: 12),
-              Expanded(child: Text('${def?.name ?? sub.plan} plan', style: _pj(26, c: Colors.white, w: FontWeight.w700, ls: -0.8))),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(def?.tagline ?? '', style: _pj(12.5, c: Colors.white.withValues(alpha: 0.55))),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 22,
-            runSpacing: 12,
-            children: [
-              _Fact(label: 'Billing', value: _periodLabel(sub.period)),
-              _Fact(label: endLabel, value: _fmtDate(end), color: live ? null : _down),
-              _Fact(label: 'Price', value: '${Fmt.egp(price.toDouble())} / ${sub.period == 'yearly' ? 'yr' : 'mo'}', mono: true),
-              if (sub.periodStart > 0) _Fact(label: 'Started', value: _fmtDate(sub.periodStart)),
-            ],
-          ),
-          const SizedBox(height: 18),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              if (st == 'cancelling')
-                _ActionPill(
-                  label: 'Resume subscription',
-                  icon: LucideIcons.rotateCcw,
-                  primary: true,
-                  onTap: () async {
-                    try {
-                      await ref.read(subscriptionActionsProvider).resume();
-                      if (context.mounted) Toast.show(context, title: 'Subscription resumed', message: 'Your plan will keep going.');
-                    } catch (e) {
-                      if (context.mounted) Toast.show(context, title: 'Could not resume', message: '$e', tone: StatusTone.warning);
-                    }
-                  },
-                )
-              else
-                _ActionPill(
-                  label: live ? 'Renew' : 'Reactivate',
-                  icon: LucideIcons.zap,
-                  primary: true,
-                  onTap: () => _openCheckout(context, plan: sub.plan, yearly: sub.period == 'yearly'),
-                ),
-              _ActionPill(label: 'Change plan', trailingIcon: LucideIcons.arrowRight, onTap: onPlans),
-            ],
+                const SizedBox(height: 4),
+                Text(def?.tagline ?? '', style: _pj(12.5, c: Colors.white.withValues(alpha: 0.55))),
+              ],
+            ),
           ),
         ],
       );
-
-      body = LayoutBuilder(builder: (context, c) {
-        if (c.maxWidth >= 560) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [ring, const SizedBox(width: 24), Expanded(child: details)],
-          );
-        }
-        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Center(child: ring), const SizedBox(height: 18), details]);
-      });
+      meter = Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          _DigitTiles(value: daysLeft, color: live ? accent : _down),
+          const SizedBox(height: 8),
+          Text(
+            live ? 'days left' : 'expired',
+            style: _pj(11, c: Colors.white.withValues(alpha: 0.5), w: FontWeight.w600),
+          ),
+        ],
+      );
+      track = _PeriodTrack(
+        startMs: end - total,
+        endMs: end,
+        color: live ? accent : _down,
+        startLabel: sub.periodStart > 0 ? 'Started ${_fmtDate(sub.periodStart)}' : _periodLabel(sub.period),
+        endLabel: '$endLabel ${_fmtDate(end)}',
+        finished: !live,
+      );
+      facts = Wrap(
+        spacing: 26,
+        runSpacing: 14,
+        children: [
+          _Fact(label: 'Billing', value: _periodLabel(sub.period)),
+          _Fact(label: endLabel, value: _fmtDate(end), color: live ? null : _down),
+          _Fact(label: 'Price', value: '${Fmt.egp(price.toDouble())} / ${sub.period == 'yearly' ? 'yr' : 'mo'}', mono: true),
+          if (sub.periodStart > 0) _Fact(label: 'Started', value: _fmtDate(sub.periodStart)),
+        ],
+      );
+      actions = [
+        if (st == 'cancelling')
+          SkPill(label: 'Resume subscription', icon: LucideIcons.rotateCcw, primary: true, onTap: () => _resume(context, ref))
+        else
+          SkPill(
+            label: live ? 'Renew' : 'Reactivate',
+            icon: LucideIcons.zap,
+            primary: true,
+            onTap: () => _openCheckout(context, plan: sub.plan, yearly: sub.period == 'yearly'),
+          ),
+        SkPill(label: 'Change plan', trailingIcon: LucideIcons.arrowRight, onTap: onPlans),
+      ];
     }
 
-    return _Glass(
-      radius: 26,
+    return SkGlass(
+      radius: 16,
       tint: accent,
       active: live && !trial,
       delay: const Duration(milliseconds: 120),
       child: Stack(
         children: [
-          PositionedDirectional(top: -80, end: -60, child: _BreathingGlow(color: accent, size: 320)),
+          PositionedDirectional(top: -90, end: -70, child: SkBreathingGlow(color: accent, size: 340)),
           Padding(
             padding: const EdgeInsets.all(24),
             child: Column(
@@ -1683,20 +921,50 @@ class _Hero extends ConsumerWidget {
               children: [
                 Row(
                   children: [
-                    _StatePill(info: info, pulse: live),
+                    SkStatusPill(label: info.label, color: info.color, pulse: live, icon: info.icon),
+                    const SizedBox(width: 12),
                     const Spacer(),
                     Flexible(
                       child: Text(
                         '${merchantName.toUpperCase()} · $code',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: _mono(10, c: Colors.white.withValues(alpha: 0.48), ls: 1.5),
+                        style: _mono(10, c: Colors.white.withValues(alpha: 0.45), ls: 2.4),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 20),
-                body,
+                const SizedBox(height: 22),
+                LayoutBuilder(
+                  builder: (context, c) {
+                    if (trial) {
+                      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [identity, const SizedBox(height: 20), meter]);
+                    }
+                    if (c.maxWidth >= 560) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(child: identity),
+                          const SizedBox(width: 20),
+                          meter,
+                        ],
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        identity,
+                        const SizedBox(height: 18),
+                        Align(alignment: AlignmentDirectional.centerStart, child: meter),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 22),
+                track,
+                if (!trial) ...[const SizedBox(height: 20), facts],
+                const SizedBox(height: 22),
+                Wrap(spacing: 10, runSpacing: 10, children: actions),
               ],
             ),
           ),
@@ -1719,44 +987,184 @@ class _Fact extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(label.toUpperCase(), style: _pj(9, c: Colors.white.withValues(alpha: 0.45), w: FontWeight.w600, ls: 1.1)),
-        const SizedBox(height: 4),
-        Text(value, style: mono ? _mono(13, c: color, w: FontWeight.w600) : _pj(13, c: color ?? Colors.white, w: FontWeight.w600)),
+        SkEyebrow(label),
+        const SizedBox(height: 5),
+        Text(
+          value,
+          style: mono ? _mono(13, c: color, w: FontWeight.w600) : _pj(13.5, c: color ?? Colors.white, w: FontWeight.w600),
+        ),
       ],
     );
   }
 }
 
-class _StatePill extends StatelessWidget {
-  const _StatePill({required this.info, required this.pulse});
-  final _Info info;
-  final bool pulse;
+/// Days-left number in the Service Code tile style: digits scramble briefly
+/// and resolve one by one.
+class _DigitTiles extends StatelessWidget {
+  const _DigitTiles({required this.value, required this.color});
+  final int value;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: _med,
-      curve: _ease,
-      padding: EdgeInsets.fromLTRB(pulse ? 6 : 12, 3, 12, 3),
-      decoration: BoxDecoration(
-        color: info.color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (pulse)
-            _PulseDot(color: info.color, size: 5)
-          else
-            Padding(padding: const EdgeInsetsDirectional.only(end: 6), child: Icon(info.icon, size: 11, color: info.color)),
-          Text(info.label, style: _pj(11.5, c: info.color, w: FontWeight.w600)),
-        ],
+    final s = value.toString().padLeft(2, '0');
+    final rnd = math.Random(value);
+    final noise = List.generate(24, (_) => rnd.nextInt(10));
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: TweenAnimationBuilder<double>(
+        key: ValueKey(s),
+        tween: Tween<double>(begin: skReduced(context) ? 1 : 0, end: 1),
+        duration: const Duration(milliseconds: 1100),
+        curve: Curves.linear,
+        builder: (context, t, _) {
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < s.length; i++)
+                SkPop(
+                  delay: Duration(milliseconds: 260 + i * 70),
+                  child: Builder(
+                    builder: (context) {
+                      final resolved = t >= 0.35 + 0.5 * (i + 1) / s.length;
+                      final ch = resolved ? s[i] : '${noise[(i * 5 + (t * 30).floor()) % noise.length]}';
+                      return AnimatedContainer(
+                        duration: _med,
+                        curve: _ease,
+                        width: 46,
+                        height: 58,
+                        margin: const EdgeInsets.symmetric(horizontal: 3),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: resolved
+                                ? [color.withValues(alpha: 0.28), color.withValues(alpha: 0.08)]
+                                : [Colors.white.withValues(alpha: 0.10), Colors.white.withValues(alpha: 0.04)],
+                          ),
+                          boxShadow: resolved ? [BoxShadow(color: color.withValues(alpha: 0.26), blurRadius: 18, spreadRadius: -4)] : const [],
+                        ),
+                        foregroundDecoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: Colors.white.withValues(alpha: resolved ? 0.14 : 0.07)),
+                        ),
+                        child: Text(
+                          ch,
+                          style: _pj(26, c: resolved ? Colors.white : Colors.white.withValues(alpha: 0.5), w: FontWeight.w700),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
 }
 
-// ───────────────────────── Countdown + ring + progress ─────────────────────────
+/// Billing period as a track: start → today marker → end.
+class _PeriodTrack extends StatelessWidget {
+  const _PeriodTrack({
+    required this.startMs,
+    required this.endMs,
+    required this.color,
+    required this.startLabel,
+    required this.endLabel,
+    this.finished = false,
+  });
+  final int startMs;
+  final int endMs;
+  final Color color;
+  final String startLabel;
+  final String endLabel;
+  final bool finished;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = _now();
+    final span = endMs - startMs;
+    final p = finished ? 1.0 : (span > 0 ? ((now - startMs) / span).clamp(0.0, 1.0) : 0.0);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 18,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(begin: skReduced(context) ? p : 0, end: p),
+            duration: const Duration(milliseconds: 1400),
+            curve: _ease,
+            builder: (context, t, _) => LayoutBuilder(
+              builder: (context, c) {
+                final w = c.maxWidth;
+                return Stack(
+                  clipBehavior: Clip.none,
+                  alignment: AlignmentDirectional.centerStart,
+                  children: [
+                    Container(
+                      height: 6,
+                      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(6)),
+                    ),
+                    Container(
+                      width: math.max(6, w * t),
+                      height: 6,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(6),
+                        gradient: LinearGradient(colors: [color.withValues(alpha: 0.45), color]),
+                        boxShadow: [BoxShadow(color: color.withValues(alpha: 0.5), blurRadius: 10)],
+                      ),
+                    ),
+                    if (!finished)
+                      PositionedDirectional(
+                        start: (w * t - 9).clamp(-3.0, w - 15),
+                        child: Container(
+                          width: 18,
+                          height: 18,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: skWine,
+                            border: Border.all(color: color, width: 2),
+                            boxShadow: [BoxShadow(color: color.withValues(alpha: 0.55), blurRadius: 12)],
+                          ),
+                          child: Center(
+                            child: Container(
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                startLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: _pj(10.5, c: Colors.white.withValues(alpha: 0.5)),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(endLabel, style: _mono(10, c: finished ? _down : color)),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+// ───────────────────────── Countdown (trial) ─────────────────────────
 class _Countdown extends StatefulWidget {
   const _Countdown({required this.endMs, required this.color});
   final int endMs;
@@ -1790,164 +1198,46 @@ class _CountdownState extends State<_Countdown> {
     final h = (diff % 86400000) ~/ 3600000;
     final m = (diff % 3600000) ~/ 60000;
     final s = (diff % 60000) ~/ 1000;
+    final tiles = [(d, 'DAYS'), (h, 'HOURS'), (m, 'MINUTES'), (s, 'SECONDS')];
     return Row(
       children: [
-        _TimeTile(value: d, label: 'DAYS', color: widget.color),
-        const SizedBox(width: 10),
-        _TimeTile(value: h, label: 'HOURS', color: widget.color),
-        const SizedBox(width: 10),
-        _TimeTile(value: m, label: 'MINUTES', color: widget.color),
-        const SizedBox(width: 10),
-        _TimeTile(value: s, label: 'SECONDS', color: widget.color),
-      ],
-    );
-  }
-}
-
-class _TimeTile extends StatelessWidget {
-  const _TimeTile({required this.value, required this.label, required this.color});
-  final int value;
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.42),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-        ),
-        child: Column(
-          children: [
-            ClipRect(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 320),
-                switchInCurve: _ease,
-                transitionBuilder: (child, anim) => SlideTransition(
-                  position: Tween<Offset>(begin: const Offset(0, -0.6), end: Offset.zero).animate(anim),
-                  child: FadeTransition(opacity: anim, child: child),
-                ),
-                child: Text(_two(value), key: ValueKey(value), style: _pj(28, c: color, w: FontWeight.w700, ls: -0.5)),
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(label, style: _pj(8.5, c: Colors.white.withValues(alpha: 0.45), w: FontWeight.w600, ls: 1.2)),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RingPainter extends CustomPainter {
-  _RingPainter({required this.progress, required this.color});
-  final double progress;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final radius = (size.shortestSide - 14) / 2;
-    final track = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 8
-      ..color = Colors.white.withValues(alpha: 0.08);
-    canvas.drawCircle(center, radius, track);
-    if (progress <= 0) return;
-    final sweep = 2 * math.pi * progress;
-    final shader = SweepGradient(
-      startAngle: 0,
-      endAngle: 2 * math.pi,
-      colors: [color.withValues(alpha: 0.35), color, color],
-      stops: const [0, 0.55, 1],
-      transform: const GradientRotation(-math.pi / 2),
-    ).createShader(Rect.fromCircle(center: center, radius: radius));
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      -math.pi / 2,
-      sweep,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 8
-        ..strokeCap = StrokeCap.round
-        ..shader = shader
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
-    );
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      -math.pi / 2,
-      sweep,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 8
-        ..strokeCap = StrokeCap.round
-        ..shader = shader,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _RingPainter old) => old.progress != progress || old.color != color;
-}
-
-class _Ring extends StatelessWidget {
-  const _Ring({required this.progress, required this.color, required this.size, required this.child});
-  final double progress;
-  final Color color;
-  final double size;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: 0, end: progress.clamp(0.0, 1.0)),
-      duration: const Duration(milliseconds: 1400),
-      curve: _ease,
-      builder: (_, v, __) => SizedBox(
-        width: size,
-        height: size,
-        child: CustomPaint(painter: _RingPainter(progress: v, color: color), child: Center(child: child)),
-      ),
-    );
-  }
-}
-
-class _ProgressBar extends StatelessWidget {
-  const _ProgressBar({required this.value, required this.color});
-  final double value;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(6),
-      child: SizedBox(
-        height: 7,
-        child: Stack(
-          children: [
-            Container(color: Colors.white.withValues(alpha: 0.08)),
-            TweenAnimationBuilder<double>(
-              tween: Tween<double>(begin: 0, end: value.clamp(0.0, 1.0)),
-              duration: const Duration(milliseconds: 1100),
-              curve: _ease,
-              builder: (_, t, __) => FractionallySizedBox(
-                alignment: AlignmentDirectional.centerStart,
-                widthFactor: t,
-                child: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(colors: [color.withValues(alpha: 0.55), color]),
-                    boxShadow: [BoxShadow(color: color.withValues(alpha: 0.5), blurRadius: 8)],
+        for (var i = 0; i < tiles.length; i++) ...[
+          if (i > 0) const SizedBox(width: 10),
+          Expanded(
+            child: SkPop(
+              delay: Duration(milliseconds: 260 + i * 70),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [widget.color.withValues(alpha: 0.20), Colors.black.withValues(alpha: 0.35)],
                   ),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+                ),
+                child: Column(
+                  children: [
+                    SkRoll(
+                      value: tiles[i].$1,
+                      child: Text(
+                        _two(tiles[i].$1),
+                        style: _pj(26, c: widget.color, w: FontWeight.w700, ls: -0.5),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      tiles[i].$2,
+                      style: _pj(8.5, c: Colors.white.withValues(alpha: 0.45), w: FontWeight.w600, ls: 1.2),
+                    ),
+                  ],
                 ),
               ),
             ),
-          ],
-        ),
-      ),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -1956,36 +1246,6 @@ class _ProgressBar extends StatelessWidget {
 class _UsageCard extends ConsumerWidget {
   const _UsageCard({required this.sub});
   final AppSubscription sub;
-
-  Widget _buildRow(IconData icon, String label, int value, Color accent, {int? max}) {
-    final ratio = max == null || max == 0 ? 0.0 : (value / max).clamp(0.0, 1.0);
-    final warn = max != null && ratio >= 0.9;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 13),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 13, color: _redHi),
-              const SizedBox(width: 9),
-              Text(label, style: _pj(12, c: Colors.white.withValues(alpha: 0.72))),
-              const Spacer(),
-              _CountUp(value: value.toDouble(), format: (v) => '${v.round()}', style: _mono(12.5, w: FontWeight.w600)),
-              Text(max == null ? '  ·  unlimited' : ' / $max', style: _mono(10, c: Colors.white.withValues(alpha: 0.42))),
-            ],
-          ),
-          const SizedBox(height: 6),
-          if (max == null)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: Container(height: 4, color: accent.withValues(alpha: 0.22)),
-            )
-          else
-            _ProgressBarThin(value: ratio, color: warn ? _gold : accent),
-        ],
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2000,11 +1260,18 @@ class _UsageCard extends ConsumerWidget {
 
     final def = _planByKey(sub.plan);
     final branches = math.max(1, branchRaw);
-    final limit = def?.branches;
+    final limit = sub.isTrial ? null : def?.branches;
     final accent = def?.color ?? _gold;
 
-    return _Glass(
-      radius: 26,
+    final tiles = [
+      (LucideIcons.user, 'Customers', customers),
+      (LucideIcons.car, 'Vehicles', vehicles),
+      (LucideIcons.wrench, 'Job orders this month', jobsMonth),
+      (LucideIcons.package, 'Inventory products', products),
+    ];
+
+    return SkGlass(
+      radius: 16,
       delay: const Duration(milliseconds: 200),
       padding: const EdgeInsets.all(22),
       child: Column(
@@ -2013,24 +1280,85 @@ class _UsageCard extends ConsumerWidget {
           Row(
             children: [
               const Icon(LucideIcons.activity, size: 17, color: _redHi),
-              const SizedBox(width: 9),
-              Text('Plan Usage', style: _pj(14, c: Colors.white, w: FontWeight.w600)),
-              const Spacer(),
-              _Badge(label: def == null ? 'Trial' : def.name, color: accent, icon: def?.icon ?? LucideIcons.clock),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Plan Usage',
+                  style: _pj(14, c: Colors.white, w: FontWeight.w600),
+                ),
+              ),
+              SkBadge(label: def == null ? 'Trial' : def.name, color: accent, icon: def?.icon ?? LucideIcons.clock),
             ],
           ),
-          const SizedBox(height: 16),
-          _buildRow(LucideIcons.building2, 'Branches', branches, accent, max: sub.isTrial ? null : limit),
-          _buildRow(LucideIcons.user, 'Customers', customers, accent),
-          _buildRow(LucideIcons.car, 'Vehicles', vehicles, accent),
-          _buildRow(LucideIcons.wrench, 'Job orders this month', jobsMonth, accent),
-          _buildRow(LucideIcons.package, 'Inventory products', products, accent),
-          Container(height: 1, color: Colors.white.withValues(alpha: 0.07)),
-          const SizedBox(height: 12),
-          Text(
-            'INCLUDED IN ${(def?.name ?? 'YOUR TRIAL').toUpperCase()}',
-            style: _pj(9, c: Colors.white.withValues(alpha: 0.45), w: FontWeight.w600, ls: 1.1),
+          const SizedBox(height: 18),
+          // Branch capacity as slots
+          Row(
+            children: [
+              const Icon(LucideIcons.building2, size: 13, color: _redHi),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text('Branches', style: _pj(12, c: Colors.white.withValues(alpha: 0.72))),
+              ),
+              SkCountUp(
+                value: branches.toDouble(),
+                format: (v) => '${v.round()}',
+                style: _mono(12.5, w: FontWeight.w600),
+              ),
+              Text(limit == null ? '  ·  unlimited' : ' / $limit', style: _mono(10, c: Colors.white.withValues(alpha: 0.42))),
+            ],
           ),
+          const SizedBox(height: 9),
+          _Slots(used: branches, max: limit, color: accent),
+          const SizedBox(height: 18),
+          LayoutBuilder(
+            builder: (context, c) {
+              final cols = c.maxWidth >= 240 ? 2 : 1;
+              final w = (c.maxWidth - (cols - 1) * 10) / cols;
+              return Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  for (var i = 0; i < tiles.length; i++)
+                    SizedBox(
+                      width: w,
+                      child: SkFadeSlide(
+                        delay: Duration(milliseconds: 320 + i * 70),
+                        dy: 8,
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.30),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: Colors.white.withValues(alpha: 0.07)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(tiles[i].$1, size: 14, color: accent),
+                              const SizedBox(height: 8),
+                              SkCountUp(
+                                value: tiles[i].$3.toDouble(),
+                                format: (v) => Fmt.number(v.round()),
+                                style: _pj(20, c: Colors.white, w: FontWeight.w700, ls: -0.4),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                tiles[i].$2,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: _pj(10.5, c: Colors.white.withValues(alpha: 0.55)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+          const SkHairline(margin: EdgeInsets.symmetric(vertical: 16)),
+          SkEyebrow('INCLUDED IN ${(def?.name ?? 'YOUR TRIAL').toUpperCase()}'),
           const SizedBox(height: 10),
           for (final f in (def?.features ?? _plans.last.features).take(4))
             Padding(
@@ -2056,138 +1384,98 @@ class _UsageCard extends ConsumerWidget {
   }
 }
 
-class _ProgressBarThin extends StatelessWidget {
-  const _ProgressBarThin({required this.value, required this.color});
-  final double value;
+/// Capacity as discrete slots (bounded) or a soft open bar (unlimited).
+class _Slots extends StatelessWidget {
+  const _Slots({required this.used, required this.max, required this.color});
+  final int used;
+  final int? max;
   final Color color;
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(4),
-      child: SizedBox(
-        height: 4,
-        child: Stack(
-          children: [
-            Container(color: Colors.white.withValues(alpha: 0.08)),
-            TweenAnimationBuilder<double>(
-              tween: Tween<double>(begin: 0, end: value),
-              duration: const Duration(milliseconds: 900),
-              curve: _ease,
-              builder: (_, t, __) => FractionallySizedBox(
-                alignment: AlignmentDirectional.centerStart,
-                widthFactor: t,
-                child: Container(color: color),
-              ),
-            ),
-          ],
+    final m = max;
+    if (m == null || m <= 0) {
+      return Container(
+        height: 8,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(6),
+          gradient: LinearGradient(colors: [color.withValues(alpha: 0.55), color.withValues(alpha: 0.06)]),
         ),
-      ),
-    );
-  }
-}
-
-// ───────────────────────── Plans ─────────────────────────
-class _SectionHead extends StatelessWidget {
-  const _SectionHead({required this.title, required this.subtitle, this.trailing, this.delay = Duration.zero});
-  final String title;
-  final String subtitle;
-  final Widget? trailing;
-  final Duration delay;
-
-  @override
-  Widget build(BuildContext context) {
-    return _FadeSlide(
-      delay: delay,
-      dy: 12,
-      child: Wrap(
-        spacing: 16,
-        runSpacing: 12,
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.end,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(title, style: _pj(22, c: Colors.white, w: FontWeight.w700, ls: -0.5)),
-              const SizedBox(height: 3),
-              Text(subtitle, style: _pj(12, c: Colors.white.withValues(alpha: 0.55))),
-            ],
-          ),
-          if (trailing != null) trailing!,
-        ],
-      ),
-    );
-  }
-}
-
-class _PeriodToggle extends StatelessWidget {
-  const _PeriodToggle({required this.yearly, required this.onChanged});
-  final bool yearly;
-  final ValueChanged<bool> onChanged;
-
-  Widget _buildItem(bool y, String label) {
-    const w = 164.0;
-    return SizedBox(
-      width: w,
-      height: 36,
-      child: _Tap(
-        radius: 11,
-        onTap: () => onChanged(y),
-        child: Center(
-          child: AnimatedDefaultTextStyle(
-            duration: _fast,
-            style: _pj(12, c: yearly == y ? Colors.white : Colors.white.withValues(alpha: 0.62), w: FontWeight.w600),
-            child: Text(label),
-          ),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    const w = 164.0;
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.48),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-      ),
-      child: SizedBox(
-        width: w * 2,
-        height: 36,
-        child: Stack(
-          children: [
-            AnimatedPositioned(
-              duration: _med,
-              curve: Curves.easeOutBack,
-              left: yearly ? w : 0,
-              top: 0,
-              bottom: 0,
-              width: w,
-              child: DecoratedBox(
+      );
+    }
+    final warn = used >= m;
+    return Row(
+      children: [
+        for (var i = 0; i < m; i++) ...[
+          if (i > 0) const SizedBox(width: 6),
+          Expanded(
+            child: SkPop(
+              delay: Duration(milliseconds: 300 + i * 80),
+              child: AnimatedContainer(
+                duration: _med,
+                height: 8,
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [Color(0xFFC4153F), Color(0xFF8A0F2C)]),
-                  borderRadius: BorderRadius.circular(11),
-                  boxShadow: [BoxShadow(color: _red.withValues(alpha: 0.4), blurRadius: 14)],
+                  borderRadius: BorderRadius.circular(6),
+                  color: i < used ? (warn ? _gold : color) : Colors.white.withValues(alpha: 0.08),
+                  boxShadow: i < used ? [BoxShadow(color: (warn ? _gold : color).withValues(alpha: 0.4), blurRadius: 8)] : const [],
                 ),
               ),
             ),
-            Row(children: [_buildItem(false, 'Monthly'), _buildItem(true, 'Yearly · save 17%')]),
-          ],
-        ),
-      ),
+          ),
+        ],
+      ],
     );
   }
 }
 
-class _PlansGrid extends StatelessWidget {
-  const _PlansGrid({required this.sub, required this.yearly});
+// ───────────────────────── Plan studio ─────────────────────────
+class _PeriodSwitch extends ConsumerWidget {
+  const _PeriodSwitch({required this.yearly, required this.onChanged});
+  final bool yearly;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final xp = ref.watch(xpayYearlyPricesProvider);
+    var best = 0.0;
+    for (final p in _plans) {
+      final full = p.monthly * 12;
+      if (full <= 0) continue;
+      final save = 1 - _displayPrice(p, true, xp) / full;
+      if (save > best) best = save;
+    }
+    final pct = (best * 100).round();
+    return LayoutBuilder(
+      builder: (context, c) {
+        final w = c.maxWidth < 360 ? c.maxWidth : 300.0;
+        return SkSegmented<bool>(
+          width: w.isFinite ? w : 300,
+          value: yearly,
+          onChanged: onChanged,
+          items: [
+            const SkSegmentItem(false, 'Monthly'),
+            SkSegmentItem(true, 'Yearly', badge: pct > 0 ? '−$pct%' : null),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _PlanStudio extends ConsumerStatefulWidget {
+  const _PlanStudio({required this.sub, required this.yearly});
   final AppSubscription sub;
   final bool yearly;
+
+  @override
+  ConsumerState<_PlanStudio> createState() => _PlanStudioState();
+}
+
+class _PlanStudioState extends ConsumerState<_PlanStudio> {
+  late String _focus = widget.sub.isPaidLive && _planByKey(widget.sub.plan) != null ? widget.sub.plan : 'premium';
+  bool _forward = true;
+
+  AppSubscription get sub => widget.sub;
 
   String _cta(_PlanDef d) {
     if (sub.isPaidLive) {
@@ -2198,185 +1486,457 @@ class _PlansGrid extends StatelessWidget {
     return 'Subscribe to ${d.name}';
   }
 
-  Widget _buildCard(BuildContext context, int i, {required bool fill}) {
-    final d = _plans[i];
-    return _PlanCard(
-      def: d,
-      yearly: yearly,
-      cta: _cta(d),
-      current: sub.isPaidLive && sub.plan == d.key,
-      fill: fill,
-      index: i,
-      onTap: () => _openCheckout(context, plan: d.key, yearly: yearly),
-    );
+  void _select(String key) {
+    if (key == _focus) return;
+    setState(() {
+      _forward = _planIndex(key) > _planIndex(_focus);
+      _focus = key;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, c) {
-      final wide = c.maxWidth >= 900;
-      if (wide) {
-        return IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    final yearly = widget.yearly;
+    final xp = ref.watch(xpayYearlyPricesProvider);
+    final def = _planByKey(_focus) ?? _plans[1];
+    final detail = _PlanDetail(
+      def: def,
+      sub: sub,
+      yearly: yearly,
+      price: _displayPrice(def, yearly, xp),
+      cta: _cta(def),
+      forward: _forward,
+      onTap: () => _openCheckout(context, plan: def.key, yearly: yearly),
+    );
+
+    return LayoutBuilder(
+      builder: (context, c) {
+        if (c.maxWidth >= 900) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (var i = 0; i < _plans.length; i++) ...[
-                Expanded(child: _buildCard(context, i, fill: true)),
-                if (i != _plans.length - 1) const SizedBox(width: 14),
-              ],
+              SizedBox(
+                width: math.min(400, c.maxWidth * 0.38),
+                child: Column(
+                  children: [
+                    for (var i = 0; i < _plans.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 12),
+                      _PlanRow(
+                        def: _plans[i],
+                        index: i,
+                        price: _displayPrice(_plans[i], yearly, xp),
+                        yearly: yearly,
+                        focused: _focus == _plans[i].key,
+                        current: sub.isPaidLive && sub.plan == _plans[i].key,
+                        onTap: () => _select(_plans[i].key),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    SkFadeSlide(
+                      delay: const Duration(milliseconds: 520),
+                      dy: 8,
+                      child: Row(
+                        children: [
+                          Icon(LucideIcons.info, size: 13, color: Colors.white.withValues(alpha: 0.4)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text('Select a plan to see everything it includes.', style: _pj(11, c: Colors.white.withValues(alpha: 0.45))),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(child: detail),
             ],
-          ),
-        );
-      }
-      return Column(
-        children: [
-          for (var i = 0; i < _plans.length; i++) ...[
-            _buildCard(context, i, fill: false),
-            if (i != _plans.length - 1) const SizedBox(height: 14),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SkFadeSlide(
+              delay: const Duration(milliseconds: 260),
+              dy: 10,
+              child: SkSegmented<String>(value: _focus, onChanged: _select, items: [for (final p in _plans) SkSegmentItem(p.key, p.name)]),
+            ),
+            const SizedBox(height: 14),
+            detail,
           ],
-        ],
-      );
-    });
+        );
+      },
+    );
   }
 }
 
-class _PlanCard extends StatelessWidget {
-  const _PlanCard({
+class _PlanRow extends StatelessWidget {
+  const _PlanRow({
     required this.def,
-    required this.yearly,
-    required this.cta,
-    required this.current,
-    required this.fill,
     required this.index,
+    required this.price,
+    required this.yearly,
+    required this.focused,
+    required this.current,
     required this.onTap,
   });
 
   final _PlanDef def;
-  final bool yearly;
-  final String cta;
-  final bool current;
-  final bool fill;
   final int index;
+  final int price;
+  final bool yearly;
+  final bool focused;
+  final bool current;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final price = _priceFor(def, yearly);
-    final feats = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final f in def.features)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 9),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 17,
-                  height: 17,
-                  margin: const EdgeInsets.only(top: 1),
-                  decoration: BoxDecoration(color: def.color.withValues(alpha: 0.16), shape: BoxShape.circle),
-                  child: Icon(LucideIcons.check, size: 10, color: def.color),
-                ),
-                const SizedBox(width: 10),
-                Expanded(child: Text(f, style: _pj(12, c: Colors.white.withValues(alpha: 0.74), h: 1.35))),
-              ],
-            ),
-          ),
-      ],
-    );
-
-    return _Glass(
-      radius: 24,
+    return SkGlass(
+      radius: 16,
       tint: def.color,
-      active: current || def.popular,
+      active: focused,
       delay: Duration(milliseconds: 260 + index * 80),
-      padding: const EdgeInsets.all(20),
+      onTap: onTap,
+      semanticLabel: def.name,
+      padding: const EdgeInsets.fromLTRB(16, 15, 16, 15),
       child: Column(
-        mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: def.color.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(13),
-                  border: Border.all(color: def.color.withValues(alpha: 0.35)),
+              SkIconTile(icon: def.icon, color: def.color, size: 40, glow: focused),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          def.name,
+                          style: _pj(16, c: Colors.white, w: FontWeight.w700),
+                        ),
+                        if (current)
+                          const SkBadge(label: 'Current', color: _up, icon: LucideIcons.check)
+                        else if (def.popular)
+                          SkBadge(label: 'Most popular', color: def.color, icon: LucideIcons.star),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      def.tagline,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _pj(11, c: Colors.white.withValues(alpha: 0.52)),
+                    ),
+                  ],
                 ),
-                child: Icon(def.icon, size: 18, color: def.color),
               ),
-              const SizedBox(width: 12),
-              Expanded(child: Text(def.name, style: _pj(20, c: Colors.white, w: FontWeight.w700, ls: -0.3))),
-              if (current)
-                _Badge(label: 'Current', color: _up, icon: LucideIcons.check)
-              else if (def.popular)
-                _Badge(label: 'Most popular', color: def.color, icon: LucideIcons.star),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(def.tagline, style: _pj(12, c: Colors.white.withValues(alpha: 0.52))),
-          const SizedBox(height: 16),
-          AnimatedSwitcher(
-            duration: _med,
-            switchInCurve: _ease,
-            transitionBuilder: (child, anim) => FadeTransition(
-              opacity: anim,
-              child: SlideTransition(
-                position: Tween<Offset>(begin: const Offset(0, 0.25), end: Offset.zero).animate(anim),
-                child: child,
+              const SizedBox(width: 10),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  SkRoll(
+                    value: '$price',
+                    child: Text(Fmt.egp(price.toDouble()), style: _mono(13.5, w: FontWeight.w600)),
+                  ),
+                  Text(yearly ? 'per year' : 'per month', style: _pj(10, c: Colors.white.withValues(alpha: 0.48))),
+                ],
               ),
-            ),
-            child: Row(
-              key: ValueKey(yearly),
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(Fmt.egp(price.toDouble()), style: _pj(34, c: Colors.white, w: FontWeight.w700, ls: -1)),
+              const SizedBox(width: 6),
+              AnimatedSlide(
+                duration: _med,
+                curve: _ease,
+                offset: Offset(focused ? (isRtl(context) ? -0.15 : 0.15) : 0, 0),
+                child: AnimatedOpacity(
+                  duration: _med,
+                  opacity: focused ? 1 : 0.35,
+                  child: Transform.flip(
+                    flipX: isRtl(context),
+                    child: const Icon(LucideIcons.chevronRight, size: 16, color: Colors.white),
                   ),
                 ),
-                const SizedBox(width: 6),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Text(yearly ? '/ year' : '/ month', style: _pj(12, c: Colors.white.withValues(alpha: 0.5))),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _Slots(used: def.branches ?? 0, max: def.branches, color: def.color),
+          const SizedBox(height: 6),
+          Text(
+            def.branches == null ? 'Unlimited branches' : (def.branches == 1 ? '1 branch' : 'Up to ${def.branches} branches'),
+            style: _pj(10, c: Colors.white.withValues(alpha: 0.45), w: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PlanDetail extends StatelessWidget {
+  const _PlanDetail({
+    required this.def,
+    required this.sub,
+    required this.yearly,
+    required this.price,
+    required this.cta,
+    required this.forward,
+    required this.onTap,
+  });
+
+  final _PlanDef def;
+  final AppSubscription sub;
+  final bool yearly;
+  final int price;
+  final String cta;
+  final bool forward;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final current = sub.isPaidLive && sub.plan == def.key;
+    final rel = !sub.isPaidLive || current ? 0 : (_planIndex(def.key) > _planIndex(sub.plan) ? 1 : -1);
+    final credit = _creditFor(sub, def);
+    final rtl = isRtl(context);
+
+    final body = Column(
+      key: ValueKey(def.key),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SkPop(
+              child: SkIconTile(icon: def.icon, color: def.color, size: 56, glow: true),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        def.name,
+                        style: _pj(28, c: Colors.white, w: FontWeight.w700, ls: -0.8),
+                      ),
+                      if (current)
+                        const SkBadge(label: 'Your current plan', color: _up, icon: LucideIcons.check)
+                      else if (rel == 1)
+                        const SkBadge(label: 'Upgrade', color: _up, icon: LucideIcons.arrowUpRight)
+                      else if (rel == -1)
+                        SkBadge(label: 'Downgrade', color: Colors.white.withValues(alpha: 0.7), icon: LucideIcons.arrowDownRight)
+                      else if (def.popular)
+                        SkBadge(label: 'Most popular', color: def.color, icon: LucideIcons.star),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(def.tagline, style: _pj(13, c: Colors.white.withValues(alpha: 0.58))),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 22),
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.end,
+          spacing: 8,
+          children: [
+            SkRoll(
+              value: '${def.key}|$yearly|$price',
+              child: Text(
+                Fmt.egp(price.toDouble()),
+                style: _pj(44, c: Colors.white, w: FontWeight.w700, ls: -1.6, h: 1),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(yearly ? '/ year' : '/ month', style: _pj(13, c: Colors.white.withValues(alpha: 0.5))),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        AnimatedSwitcher(
+          duration: _fast,
+          child: Text(
+            yearly ? _yearlyHint(def, price) : 'Billed monthly · no commitment',
+            key: ValueKey('$yearly|$price'),
+            style: _pj(11.5, c: yearly ? _up : Colors.white.withValues(alpha: 0.45), w: yearly ? FontWeight.w600 : FontWeight.w400),
+          ),
+        ),
+        if (credit > 0) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: _up.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: _up.withValues(alpha: 0.25)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(LucideIcons.rotateCcw, size: 13, color: _up),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    'Unused time credit: − ${Fmt.egp(credit)}',
+                    style: _pj(11.5, c: _up, w: FontWeight.w600),
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 4),
-          AnimatedSwitcher(
-            duration: _fast,
-            child: Text(
-              yearly ? '2 months free · you save ${Fmt.egp((def.monthly * 2).toDouble())}' : 'Billed monthly · no commitment',
-              key: ValueKey(yearly),
-              style: _pj(
-                11,
-                c: yearly ? _up : Colors.white.withValues(alpha: 0.42),
-                w: yearly ? FontWeight.w600 : FontWeight.w400,
-              ),
+        ],
+        const SkHairline(margin: EdgeInsets.symmetric(vertical: 20)),
+        Text(
+          "What's included",
+          style: _pj(12, c: Colors.white.withValues(alpha: 0.6), w: FontWeight.w700),
+        ),
+        const SizedBox(height: 12),
+        LayoutBuilder(
+          builder: (context, c) {
+            final cols = c.maxWidth >= 560 ? 2 : 1;
+            final w = (c.maxWidth - (cols - 1) * 18) / cols;
+            return Wrap(
+              spacing: 18,
+              runSpacing: 10,
+              children: [
+                for (var i = 0; i < def.features.length; i++)
+                  SizedBox(
+                    width: w,
+                    child: SkFadeSlide(
+                      delay: Duration(milliseconds: 60 + i * 55),
+                      dx: 10,
+                      dy: 0,
+                      child: _FeatureLine(text: def.features[i], color: def.color),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 24),
+        LayoutBuilder(
+          builder: (context, c) {
+            final button = SkPill(label: cta, trailingIcon: LucideIcons.arrowRight, primary: true, height: 48, expand: c.maxWidth < 520, onTap: onTap);
+            final note = Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(LucideIcons.shieldCheck, size: 13, color: Colors.white.withValues(alpha: 0.45)),
+                const SizedBox(width: 7),
+                Flexible(
+                  child: Text('Cancel any time', style: _pj(11, c: Colors.white.withValues(alpha: 0.45))),
+                ),
+              ],
+            );
+            if (c.maxWidth < 520) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  button,
+                  const SizedBox(height: 12),
+                  Center(child: note),
+                ],
+              );
+            }
+            return Row(
+              children: [
+                button,
+                const SizedBox(width: 16),
+                Flexible(child: note),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+
+    return SkGlass(
+      radius: 16,
+      tint: def.color,
+      delay: const Duration(milliseconds: 340),
+      child: Stack(
+        children: [
+          PositionedDirectional(
+            top: -110,
+            end: -90,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 600),
+              child: SkBreathingGlow(key: ValueKey(def.key), color: def.color, size: 380),
             ),
           ),
-          const SizedBox(height: 16),
-          Container(height: 1, color: Colors.white.withValues(alpha: 0.07)),
-          const SizedBox(height: 16),
-          if (fill) Expanded(child: feats) else feats,
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: _ActionPill(
-              label: cta,
-              trailingIcon: LucideIcons.arrowRight,
-              primary: true,
-              onTap: onTap,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(26, 26, 26, 24),
+            child: AnimatedSize(
+              duration: skDur(context, _med),
+              curve: _ease,
+              alignment: Alignment.topCenter,
+              child: AnimatedSwitcher(
+                duration: skDur(context, const Duration(milliseconds: 380)),
+                switchInCurve: _ease,
+                switchOutCurve: Curves.easeInCubic,
+                layoutBuilder: (cur, prev) => Stack(alignment: AlignmentDirectional.topStart, children: [...prev, ?cur]),
+                transitionBuilder: (child, anim) {
+                  final incoming = child.key == ValueKey(def.key);
+                  final dx = (forward ? 0.04 : -0.04) * (incoming ? 1 : -1) * (rtl ? -1 : 1);
+                  return FadeTransition(
+                    opacity: anim,
+                    child: SlideTransition(
+                      position: Tween<Offset>(begin: Offset(dx, 0), end: Offset.zero).animate(anim),
+                      child: child,
+                    ),
+                  );
+                },
+                child: body,
+              ),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _FeatureLine extends StatelessWidget {
+  const _FeatureLine({required this.text, required this.color});
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final inherited = text.startsWith('Everything in ');
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 20,
+          height: 20,
+          margin: const EdgeInsets.only(top: 1),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: inherited ? 0.08 : 0.16),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(inherited ? LucideIcons.layers : LucideIcons.check, size: 11, color: color),
+        ),
+        const SizedBox(width: 11),
+        Expanded(
+          child: Text(
+            text,
+            style: _pj(
+              12.5,
+              c: Colors.white.withValues(alpha: inherited ? 0.6 : 0.82),
+              w: inherited ? FontWeight.w600 : FontWeight.w500,
+              h: 1.4,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -2387,29 +1947,31 @@ class _MethodsStrip extends ConsumerWidget {
 
   Widget _buildChip(String label, String hint, IconData icon, Color color, {String? badge, Color? badgeColor}) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.42),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: 0.28)),
+        color: Colors.black.withValues(alpha: 0.30),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.24)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 16, color: color),
+          Icon(icon, size: 15, color: color),
           const SizedBox(width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(label, style: _pj(12.5, c: Colors.white, w: FontWeight.w600)),
-              Text(hint, style: _pj(10.5, c: Colors.white.withValues(alpha: 0.45))),
-            ],
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: _pj(12, c: Colors.white, w: FontWeight.w600),
+                ),
+                if (hint.isNotEmpty) Text(hint, style: _pj(10.5, c: Colors.white.withValues(alpha: 0.45))),
+              ],
+            ),
           ),
-          if (badge != null) ...[
-            const SizedBox(width: 10),
-            _Badge(label: badge, color: badgeColor ?? _up, icon: LucideIcons.zap),
-          ],
+          if (badge != null) ...[const SizedBox(width: 10), SkBadge(label: badge, color: badgeColor ?? _up, icon: LucideIcons.zap)],
         ],
       ),
     );
@@ -2420,16 +1982,27 @@ class _MethodsStrip extends ConsumerWidget {
     // Same registry as checkout and the payments backend (see billing_api.dart).
     final methods = ref.watch(paymentMethodsProvider);
     final list = (methods.asData?.value ?? const <BillingMethod>[]).where((m) => m.available).toList();
-    return _Glass(
-      radius: 22,
-      delay: const Duration(milliseconds: 360),
-      padding: const EdgeInsets.all(14),
+    return SkGlass(
+      radius: 14,
+      delay: const Duration(milliseconds: 460),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       child: Wrap(
-        spacing: 12,
-        runSpacing: 12,
+        spacing: 10,
+        runSpacing: 10,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Text('PAY WITH', style: _pj(9.5, c: Colors.white.withValues(alpha: 0.48), ls: 1.2, w: FontWeight.w600)),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(LucideIcons.wallet, size: 14, color: _redHi),
+              const SizedBox(width: 8),
+              Text(
+                'PAY WITH',
+                style: _pj(9.5, c: Colors.white.withValues(alpha: 0.55), ls: 1.3, w: FontWeight.w700),
+              ),
+              const SizedBox(width: 6),
+            ],
+          ),
           if (methods.isLoading && list.isEmpty)
             Text('Loading payment methods…', style: _pj(11, c: Colors.white.withValues(alpha: 0.45)))
           else if (list.isEmpty)
@@ -2440,12 +2013,14 @@ class _MethodsStrip extends ConsumerWidget {
                 'instapay' => _buildChip('InstaPay', 'Instant activation', LucideIcons.zap, _gold),
                 'bank' => _buildChip('Bank transfer', 'Local EGP transfer', LucideIcons.building2, _cyan),
                 _ when m.online => _buildChip(
-                    m.provider == 'xpay' ? 'Card & wallets' : m.label,
-                    m.provider == 'xpay' ? 'Secure online payment via XPay · monthly' : 'Online payment',
-                    LucideIcons.creditCard,
-                    _redHi,
-                    badge: 'Instant',
-                  ),
+                  m.provider == 'xpay' ? 'Card & wallets' : m.label,
+                  m.provider == 'xpay'
+                      ? (m.supports(true) ? 'Secure online payment via XPay · monthly or yearly' : 'Secure online payment via XPay · monthly')
+                      : 'Online payment',
+                  LucideIcons.creditCard,
+                  _redHi,
+                  badge: 'Instant',
+                ),
                 _ => _buildChip(m.label, '', LucideIcons.wallet, Colors.white.withValues(alpha: 0.6)),
               },
         ],
@@ -2454,7 +2029,7 @@ class _MethodsStrip extends ConsumerWidget {
   }
 }
 
-// ───────────────────────── Billing history ─────────────────────────
+// ───────────────────────── Billing ledger ─────────────────────────
 class _BillingSection extends StatelessWidget {
   const _BillingSection({
     required this.payments,
@@ -2473,38 +2048,30 @@ class _BillingSection extends StatelessWidget {
   final VoidCallback onSubscribe;
 
   Widget _buildStat(IconData icon, String label, Widget value, Color color, int dMs) {
-    return Expanded(
-      child: _Glass(
-        radius: 20,
-        tint: color,
-        delay: Duration(milliseconds: dMs),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Row(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(color: color.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(11)),
-              child: Icon(icon, size: 15, color: color),
+    return SkGlass(
+      radius: 16,
+      delay: Duration(milliseconds: dMs),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      child: Row(
+        children: [
+          SkIconTile(icon: icon, color: color, size: 40),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: value),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _pj(11.5, c: Colors.white.withValues(alpha: 0.58)),
+                ),
+              ],
             ),
-            const SizedBox(width: 11),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label.toUpperCase(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: _pj(8.5, c: Colors.white.withValues(alpha: 0.48), w: FontWeight.w600, ls: 1),
-                  ),
-                  const SizedBox(height: 2),
-                  FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: value),
-                ],
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -2512,28 +2079,30 @@ class _BillingSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (payments.isEmpty) {
-      return _Glass(
-        radius: 24,
+      return SkGlass(
+        radius: 16,
         delay: const Duration(milliseconds: 460),
-        padding: const EdgeInsets.symmetric(vertical: 34, horizontal: 20),
+        padding: const EdgeInsets.symmetric(vertical: 38, horizontal: 20),
         child: Column(
           children: [
-            Container(
-              width: 54,
-              height: 54,
-              decoration: BoxDecoration(color: _red.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(18)),
-              child: const Icon(LucideIcons.fileText, size: 22, color: _redHi),
+            const SkPop(
+              delay: Duration(milliseconds: 600),
+              child: SkIconTile(icon: LucideIcons.fileText, color: _redHi, size: 56, glow: true),
             ),
-            const SizedBox(height: 14),
-            Text('No payments yet', style: _pj(17, c: Colors.white, w: FontWeight.w700)),
+            const SizedBox(height: 16),
+            Text(
+              'No payments yet',
+              textAlign: TextAlign.center,
+              style: _pj(17, c: Colors.white, w: FontWeight.w700),
+            ),
             const SizedBox(height: 4),
             Text(
               'Your invoices and receipts will appear here after your first payment.',
               textAlign: TextAlign.center,
               style: _pj(12, c: Colors.white.withValues(alpha: 0.52)),
             ),
-            const SizedBox(height: 16),
-            _ActionPill(label: 'Choose a plan', trailingIcon: LucideIcons.arrowRight, primary: true, onTap: onSubscribe),
+            const SizedBox(height: 18),
+            SkPill(label: 'Choose a plan', trailingIcon: LucideIcons.arrowRight, primary: true, onTap: onSubscribe),
           ],
         ),
       );
@@ -2558,68 +2127,112 @@ class _BillingSection extends StatelessWidget {
       }
     }).toList();
 
+    final stats = [
+      _buildStat(
+        LucideIcons.wallet,
+        'Total paid',
+        SkCountUp(
+          value: total,
+          format: (v) => Fmt.egp(v),
+          style: _pj(20, c: Colors.white, w: FontWeight.w700, ls: -0.4),
+        ),
+        _up,
+        440,
+      ),
+      _buildStat(
+        LucideIcons.fileText,
+        'Payments',
+        SkCountUp(
+          value: payments.length.toDouble(),
+          format: (v) => '${v.round()}',
+          style: _pj(20, c: Colors.white, w: FontWeight.w700, ls: -0.4),
+        ),
+        _gold,
+        490,
+      ),
+      _buildStat(
+        LucideIcons.clock,
+        'Last payment',
+        Text(
+          last == null ? '—' : Fmt.date(_dt(last.createdAt)),
+          style: _pj(18, c: Colors.white, w: FontWeight.w700, ls: -0.3),
+        ),
+        _cyan,
+        540,
+      ),
+    ];
+
+    final counts = {'all': payments.length, 'paid': paid.length, 'pending': pending, 'rejected': rejected};
+    const labels = {'all': 'All', 'paid': 'Paid', 'pending': 'Pending', 'rejected': 'Failed'};
+
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            _buildStat(
-              LucideIcons.wallet,
-              'Total paid',
-              _CountUp(value: total, format: (v) => Fmt.egp(v), style: _pj(18, c: Colors.white, w: FontWeight.w700)),
-              _up,
-              440,
-            ),
-            const SizedBox(width: 12),
-            _buildStat(
-              LucideIcons.fileText,
-              'Payments',
-              _CountUp(value: payments.length.toDouble(), format: (v) => '${v.round()}', style: _pj(18, c: Colors.white, w: FontWeight.w700)),
-              _gold,
-              490,
-            ),
-            const SizedBox(width: 12),
-            _buildStat(
-              LucideIcons.clock,
-              'Last payment',
-              Text(last == null ? '—' : Fmt.date(_dt(last.createdAt)), style: _pj(16, c: Colors.white, w: FontWeight.w700)),
-              _cyan,
-              540,
-            ),
-          ],
+        LayoutBuilder(
+          builder: (context, c) {
+            if (c.maxWidth >= 640) {
+              return Row(
+                children: [
+                  for (var i = 0; i < stats.length; i++) ...[if (i > 0) const SizedBox(width: 12), Expanded(child: stats[i])],
+                ],
+              );
+            }
+            return Column(
+              children: [
+                for (var i = 0; i < stats.length; i++) ...[if (i > 0) const SizedBox(height: 10), stats[i]],
+              ],
+            );
+          },
         ),
-        const SizedBox(height: 14),
-        _Segmented(
-          items: const ['all', 'paid', 'pending', 'rejected'],
-          labels: const {'all': 'All', 'paid': 'Paid', 'pending': 'Pending', 'rejected': 'Failed'},
-          counts: {'all': payments.length, 'paid': paid.length, 'pending': pending, 'rejected': rejected},
-          value: filter,
-          itemWidth: 100,
-          onChanged: onFilter,
+        const SizedBox(height: 16),
+        SkFadeSlide(
+          delay: const Duration(milliseconds: 560),
+          dy: 8,
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: LayoutBuilder(
+              builder: (context, c) {
+                return SkSegmented<String>(
+                  width: math.min(480, c.maxWidth),
+                  height: 36,
+                  value: filter,
+                  onChanged: onFilter,
+                  items: [
+                    for (final k in const ['all', 'paid', 'pending', 'rejected']) SkSegmentItem(k, labels[k]!, badge: '${counts[k]}'),
+                  ],
+                );
+              },
+            ),
+          ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 16),
         AnimatedSwitcher(
           duration: const Duration(milliseconds: 300),
           switchInCurve: _ease,
-          layoutBuilder: (current, previous) => Stack(alignment: Alignment.topCenter, children: [...previous, if (current != null) current]),
+          layoutBuilder: (current, previous) => Stack(alignment: Alignment.topCenter, children: [...previous, ?current]),
           transitionBuilder: (c, a) => FadeTransition(
             opacity: a,
-            child: SlideTransition(position: Tween<Offset>(begin: const Offset(0, 0.02), end: Offset.zero).animate(a), child: c),
+            child: SlideTransition(
+              position: Tween<Offset>(begin: const Offset(0, 0.02), end: Offset.zero).animate(a),
+              child: c,
+            ),
           ),
           child: KeyedSubtree(
             key: ValueKey(filter),
             child: list.isEmpty
-                ? _Glass(
-              radius: 20,
-              padding: const EdgeInsets.symmetric(vertical: 26),
-              child: Center(child: Text('No payments in this view.', style: _pj(12, c: Colors.white.withValues(alpha: 0.5)))),
-            )
+                ? SkGlass(
+                    radius: 14,
+                    padding: const EdgeInsets.symmetric(vertical: 26),
+                    child: Center(
+                      child: Text('No payments in this view.', style: _pj(12, c: Colors.white.withValues(alpha: 0.5))),
+                    ),
+                  )
                 : Column(
-              children: [
-                for (var i = 0; i < list.length; i++)
-                  _PaymentTile(key: ValueKey(list[i].id), p: list[i], index: i, merchantName: merchantName, code: code),
-              ],
-            ),
+                    children: [
+                      for (var i = 0; i < list.length; i++)
+                        _LedgerEntry(key: ValueKey(list[i].id), p: list[i], index: i, last: i == list.length - 1, merchantName: merchantName, code: code),
+                    ],
+                  ),
           ),
         ),
       ],
@@ -2627,8 +2240,75 @@ class _BillingSection extends StatelessWidget {
   }
 }
 
+/// One ledger row: timeline gutter (status node + connector) + payment card.
+class _LedgerEntry extends StatelessWidget {
+  const _LedgerEntry({super.key, required this.p, required this.index, required this.last, required this.merchantName, required this.code});
+  final AppPayment p;
+  final int index;
+  final bool last;
+  final String merchantName;
+  final String code;
+
+  @override
+  Widget build(BuildContext context) {
+    final info = _payInfo(p.status);
+    final delay = Duration(milliseconds: math.min(560 + index * 60, 860));
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: 30,
+            child: Column(
+              children: [
+                const SizedBox(height: 22),
+                SkPop(
+                  delay: delay + const Duration(milliseconds: 120),
+                  child: Container(
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [info.color.withValues(alpha: 0.55), info.color.withValues(alpha: 0.15)],
+                      ),
+                      boxShadow: [BoxShadow(color: info.color.withValues(alpha: 0.35), blurRadius: 10, spreadRadius: -2)],
+                    ),
+                    child: Icon(info.icon, size: 11, color: Colors.white),
+                  ),
+                ),
+                if (!last)
+                  Expanded(
+                    child: Container(
+                      width: 1.5,
+                      margin: const EdgeInsets.only(top: 4),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(2),
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [info.color.withValues(alpha: 0.45), Colors.white.withValues(alpha: 0.06)],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _PaymentTile(p: p, index: index, merchantName: merchantName, code: code),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _PaymentTile extends ConsumerStatefulWidget {
-  const _PaymentTile({super.key, required this.p, required this.index, required this.merchantName, required this.code});
+  const _PaymentTile({required this.p, required this.index, required this.merchantName, required this.code});
   final AppPayment p;
   final int index;
   final String merchantName;
@@ -2645,15 +2325,15 @@ class _PaymentTileState extends ConsumerState<_PaymentTile> {
     return SizedBox(
       width: 210,
       child: _Tap(
-        radius: 8,
+        radius: 10,
         onTap: onCopy,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 4),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(k.toUpperCase(), style: _pj(8.5, c: Colors.white.withValues(alpha: 0.45), w: FontWeight.w600, ls: 1)),
-              const SizedBox(height: 3),
+              SkEyebrow(k),
+              const SizedBox(height: 4),
               Row(
                 children: [
                   Flexible(
@@ -2664,10 +2344,7 @@ class _PaymentTileState extends ConsumerState<_PaymentTile> {
                       style: mono ? _mono(11.5) : _pj(12, c: Colors.white, w: FontWeight.w500),
                     ),
                   ),
-                  if (onCopy != null) ...[
-                    const SizedBox(width: 6),
-                    Icon(LucideIcons.copy, size: 11, color: Colors.white.withValues(alpha: 0.45)),
-                  ],
+                  if (onCopy != null) ...[const SizedBox(width: 6), Icon(LucideIcons.copy, size: 11, color: Colors.white.withValues(alpha: 0.45))],
                 ],
               ),
             ],
@@ -2685,43 +2362,35 @@ class _PaymentTileState extends ConsumerState<_PaymentTile> {
     final plan = def?.name ?? p.plan;
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: _Glass(
-        radius: 20,
+      padding: const EdgeInsets.only(bottom: 12),
+      child: SkGlass(
+        radius: 14,
         tint: _open ? info.color : null,
-        active: _open,
-        delay: Duration(milliseconds: math.min(520 + widget.index * 55, 780)),
+        delay: Duration(milliseconds: math.min(560 + widget.index * 60, 860)),
         child: Column(
           children: [
             _Tap(
-              radius: 20,
+              radius: 14,
               onTap: () => setState(() => _open = !_open),
               child: Padding(
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.all(15),
                 child: Row(
                   children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(color: info.color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(13)),
-                      child: p.isPending ? _SpinIcon(color: info.color) : Icon(info.icon, size: 17, color: info.color),
-                    ),
+                    SkIconTile(icon: def?.icon ?? LucideIcons.receipt, color: def?.color ?? info.color, size: 38),
                     const SizedBox(width: 13),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 2,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              Flexible(
-                                child: Text(
-                                  '$plan · ${_periodLabel(p.period)}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: _pj(14.5, c: Colors.white, w: FontWeight.w700),
-                                ),
+                              Text(
+                                '$plan · ${_periodLabel(p.period)}',
+                                style: _pj(14.5, c: Colors.white, w: FontWeight.w700),
                               ),
-                              const SizedBox(width: 8),
                               Text(p.invoice, style: _mono(10, c: _gold)),
                             ],
                           ),
@@ -2741,14 +2410,19 @@ class _PaymentTileState extends ConsumerState<_PaymentTile> {
                       children: [
                         Text(Fmt.egp(p.amount), style: _mono(13.5, w: FontWeight.w600)),
                         const SizedBox(height: 5),
-                        _Badge(label: info.label, color: info.color, icon: info.icon),
+                        p.isPending
+                            ? SkStatusPill(label: info.label, color: info.color, pulse: true)
+                            : SkBadge(label: info.label, color: info.color, icon: info.icon),
                       ],
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 8),
                     AnimatedRotation(
-                      turns: _open ? 0.25 : 0,
+                      turns: _open ? 0.25 * (isRtl(context) ? -1 : 1) : 0,
                       duration: _fast,
-                      child: Icon(LucideIcons.chevronRight, size: 15, color: Colors.white.withValues(alpha: 0.55)),
+                      child: Transform.flip(
+                        flipX: isRtl(context),
+                        child: Icon(LucideIcons.chevronRight, size: 15, color: Colors.white.withValues(alpha: 0.55)),
+                      ),
                     ),
                   ],
                 ),
@@ -2761,105 +2435,80 @@ class _PaymentTileState extends ConsumerState<_PaymentTile> {
               child: !_open
                   ? const SizedBox(width: double.infinity)
                   : Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(height: 1, color: Colors.white.withValues(alpha: 0.07)),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 16,
-                      runSpacing: 8,
-                      children: [
-                        _buildKv(context, 'Invoice', p.invoice, mono: true, onCopy: () => _copy(context, 'Invoice number', p.invoice)),
-                        _buildKv(context, 'Service period', '${_fmtDate(p.periodStart)} → ${_fmtDate(p.periodEnd)}'),
-                        _buildKv(context, 'Method', _methodLabel(p.method)),
-                        if (p.reference.isNotEmpty)
-                          _buildKv(context, 'Reference', p.reference, mono: true, onCopy: () => _copy(context, 'Reference', p.reference)),
-                        if (p.sender.isNotEmpty) _buildKv(context, 'Sender', p.sender),
-                        if (p.credit > 0) _buildKv(context, 'Plan credit applied', '- ${Fmt.egp(p.credit)}'),
-                        if (p.verifiedAt > 0)
-                          _buildKv(context, 'Confirmed', '${Fmt.date(_dt(p.verifiedAt))} · ${_hm(_dt(p.verifiedAt))}'),
-                      ],
-                    ),
-                    if (p.note.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      Text(p.note, style: _pj(11.5, c: p.isRejected ? _down : Colors.white.withValues(alpha: 0.55))),
-                    ],
-                    if (p.isPending) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        'We are confirming this payment. Your plan is already active in the meantime.',
-                        style: _pj(11.5, c: _cyan),
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SkPerforation(notch: 16),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 16,
+                            runSpacing: 8,
+                            children: [
+                              _buildKv(context, 'Invoice', p.invoice, mono: true, onCopy: () => _copy(context, 'Invoice number', p.invoice)),
+                              _buildKv(context, 'Service period', '${_fmtDate(p.periodStart)} → ${_fmtDate(p.periodEnd)}'),
+                              _buildKv(context, 'Method', _methodLabel(p.method)),
+                              if (p.reference.isNotEmpty)
+                                _buildKv(context, 'Reference', p.reference, mono: true, onCopy: () => _copy(context, 'Reference', p.reference)),
+                              if (p.sender.isNotEmpty) _buildKv(context, 'Sender', p.sender),
+                              if (p.credit > 0) _buildKv(context, 'Plan credit applied', '- ${Fmt.egp(p.credit)}'),
+                              if (p.verifiedAt > 0) _buildKv(context, 'Confirmed', '${Fmt.date(_dt(p.verifiedAt))} · ${_hm(_dt(p.verifiedAt))}'),
+                            ],
+                          ),
+                          if (p.note.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Text(p.note, style: _pj(11.5, c: p.isRejected ? _down : Colors.white.withValues(alpha: 0.55))),
+                          ],
+                          if (p.isPending) ...[
+                            const SizedBox(height: 10),
+                            Text('We are confirming this payment. Your plan is already active in the meantime.', style: _pj(11.5, c: _cyan)),
+                          ],
+                          const SizedBox(height: 14),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              SkPill(
+                                label: 'Download receipt',
+                                icon: LucideIcons.download,
+                                primary: true,
+                                height: 38,
+                                onTap: () => _downloadReceipt(context, p, widget.merchantName, widget.code),
+                              ),
+                              if (p.isPending)
+                                SkPill(
+                                  label: 'Cancel request',
+                                  icon: LucideIcons.x,
+                                  height: 38,
+                                  onTap: () async {
+                                    try {
+                                      await ref.read(subscriptionActionsProvider).cancelPayment(p);
+                                      if (context.mounted) {
+                                        Toast.show(context, title: 'Request cancelled', message: '${p.invoice} was cancelled and your plan was reverted.');
+                                      }
+                                    } catch (e) {
+                                      if (context.mounted) Toast.show(context, title: 'Could not cancel', message: '$e', tone: StatusTone.warning);
+                                    }
+                                  },
+                                ),
+                              if (p.isRejected || p.status == 'cancelled')
+                                SkPill(
+                                  label: 'Pay again',
+                                  icon: LucideIcons.zap,
+                                  height: 38,
+                                  onTap: () => _openCheckout(context, plan: p.plan, yearly: p.period == 'yearly'),
+                                ),
+                            ],
+                          ),
+                        ],
                       ),
-                    ],
-                    const SizedBox(height: 14),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        _ActionPill(
-                          label: 'Download receipt',
-                          icon: LucideIcons.download,
-                          primary: true,
-                          height: 38,
-                          onTap: () => _downloadReceipt(context, p, widget.merchantName, widget.code),
-                        ),
-                        if (p.isPending)
-                          _ActionPill(
-                            label: 'Cancel request',
-                            icon: LucideIcons.x,
-                            height: 38,
-                            onTap: () async {
-                              try {
-                                await ref.read(subscriptionActionsProvider).cancelPayment(p);
-                                if (context.mounted) {
-                                  Toast.show(context, title: 'Request cancelled', message: '${p.invoice} was cancelled and your plan was reverted.');
-                                }
-                              } catch (e) {
-                                if (context.mounted) Toast.show(context, title: 'Could not cancel', message: '$e', tone: StatusTone.warning);
-                              }
-                            },
-                          ),
-                        if (p.isRejected || p.status == 'cancelled')
-                          _ActionPill(
-                            label: 'Pay again',
-                            icon: LucideIcons.zap,
-                            height: 38,
-                            onTap: () => _openCheckout(context, plan: p.plan, yearly: p.period == 'yearly'),
-                          ),
-                      ],
                     ),
-                  ],
-                ),
-              ),
             ),
           ],
         ),
       ),
     );
   }
-}
-
-class _SpinIcon extends StatefulWidget {
-  const _SpinIcon({required this.color});
-  final Color color;
-
-  @override
-  State<_SpinIcon> createState() => _SpinIconState();
-}
-
-class _SpinIconState extends State<_SpinIcon> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 2))..repeat();
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => RotationTransition(turns: _c, child: Icon(LucideIcons.refreshCw, size: 16, color: widget.color));
 }
 
 // ───────────────────────── Cancel zone + dialog ─────────────────────────
@@ -2871,66 +2520,78 @@ class _CancelZone extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final cancelling = sub.state == 'cancelling';
     final color = cancelling ? _up : _down;
-    return _Glass(
-      radius: 22,
+    return SkGlass(
+      radius: 14,
       tint: color,
       delay: const Duration(milliseconds: 600),
-      padding: const EdgeInsets.all(18),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(13),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [_gold.withValues(alpha: 0.30), _gold.withValues(alpha: 0.10)],
+      padding: const EdgeInsets.all(20),
+      child: LayoutBuilder(
+        builder: (context, c) {
+          final text = Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SkIconTile(icon: cancelling ? LucideIcons.rotateCcw : LucideIcons.alertTriangle, color: _gold, size: 40),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      cancelling ? 'Cancellation scheduled' : 'Cancel subscription',
+                      style: _pj(14, c: Colors.white, w: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      cancelling
+                          ? 'Your plan ends on ${_fmtDate(sub.cancelAt)}. Resume any time before then and nothing changes.'
+                          : 'You keep full access until ${_fmtDate(sub.periodEnd)}. After that the service code is paused and your data is kept for 90 days.',
+                      style: _pj(11.5, c: Colors.white.withValues(alpha: 0.55), w: FontWeight.w400, h: 1.5),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            child: Icon(cancelling ? LucideIcons.rotateCcw : LucideIcons.alertTriangle, size: 17, color: _gold),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
+            ],
+          );
+          final action = cancelling
+              ? SkPill(
+                  label: 'Resume',
+                  icon: LucideIcons.rotateCcw,
+                  primary: true,
+                  height: 40,
+                  onTap: () async {
+                    try {
+                      await ref.read(subscriptionActionsProvider).resume();
+                      if (context.mounted) Toast.show(context, title: 'Subscription resumed', message: 'Your plan will keep going.');
+                    } catch (e) {
+                      if (context.mounted) Toast.show(context, title: 'Could not resume', message: '$e', tone: StatusTone.warning);
+                    }
+                  },
+                )
+              : SkPill(
+                  label: 'Cancel subscription',
+                  icon: LucideIcons.x,
+                  height: 40,
+                  tone: _down,
+                  onTap: () => _showSheet<void>(context, (_) => _CancelDialog(sub: sub)),
+                );
+          if (c.maxWidth < 560) {
+            return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(cancelling ? 'Cancellation scheduled' : 'Cancel subscription', style: _pj(13.5, c: Colors.white, w: FontWeight.w600)),
-                const SizedBox(height: 4),
-                Text(
-                  cancelling
-                      ? 'Your plan ends on ${_fmtDate(sub.cancelAt)}. Resume any time before then and nothing changes.'
-                      : 'You keep full access until ${_fmtDate(sub.periodEnd)}. After that the service code is paused and your data is kept for 90 days.',
-                  style: _pj(11.5, c: Colors.white.withValues(alpha: 0.52), w: FontWeight.w400, h: 1.5),
-                ),
+                text,
+                const SizedBox(height: 14),
+                Align(alignment: AlignmentDirectional.centerEnd, child: action),
               ],
-            ),
-          ),
-          const SizedBox(width: 14),
-          if (cancelling)
-            _ActionPill(
-              label: 'Resume',
-              icon: LucideIcons.rotateCcw,
-              primary: true,
-              height: 40,
-              onTap: () async {
-                try {
-                  await ref.read(subscriptionActionsProvider).resume();
-                  if (context.mounted) Toast.show(context, title: 'Subscription resumed', message: 'Your plan will keep going.');
-                } catch (e) {
-                  if (context.mounted) Toast.show(context, title: 'Could not resume', message: '$e', tone: StatusTone.warning);
-                }
-              },
-            )
-          else
-            _ActionPill(
-              label: 'Cancel subscription',
-              icon: LucideIcons.x,
-              height: 40,
-              onTap: () => _showSheet<void>(context, (_) => _CancelDialog(sub: sub)),
-            ),
-        ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: text),
+              const SizedBox(width: 16),
+              action,
+            ],
+          );
+        },
       ),
     );
   }
@@ -2974,88 +2635,108 @@ class _CancelDialogState extends ConsumerState<_CancelDialog> {
     }
   }
 
-  Widget _buildConsequence(IconData icon, String title, String text) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.42), borderRadius: BorderRadius.circular(10)),
-            child: Icon(icon, size: 14, color: Colors.white.withValues(alpha: 0.78)),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: _pj(12.5, c: Colors.white, w: FontWeight.w600)),
-                const SizedBox(height: 2),
-                Text(text, style: _pj(11.5, c: Colors.white.withValues(alpha: 0.52), h: 1.4)),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final end = _fmtDate(widget.sub.periodEnd);
+    final steps = [
+      (LucideIcons.zap, 'Service code paused', 'After $end, new customers cannot connect with your code.'),
+      (LucideIcons.building2, 'Console locked', 'Your dashboard and tools become unavailable until you subscribe again.'),
+      (LucideIcons.fileText, 'Your data is kept for 90 days', 'Customers, vehicles and history stay safe. Come back any time to restore everything.'),
+    ];
     return _DialogShell(
-      maxWidth: 520,
+      maxWidth: 540,
       tint: _down,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 22, 24, 20),
+        padding: const EdgeInsets.fromLTRB(24, 22, 24, 22),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: _down.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: _down.withValues(alpha: 0.35)),
-                  ),
-                  child: const Icon(LucideIcons.alertTriangle, size: 19, color: _down),
-                ),
+                const SkIconTile(icon: LucideIcons.alertTriangle, color: _down, size: 44, glow: true),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Cancel your subscription?', style: _pj(19, c: Colors.white, w: FontWeight.w700)),
+                      Text(
+                        'Cancel your subscription?',
+                        style: _pj(19, c: Colors.white, w: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 2),
                       Text('You keep full access until $end.', style: _pj(12, c: Colors.white.withValues(alpha: 0.55))),
                     ],
                   ),
                 ),
-                const _CloseX(),
+                SkIconButton(icon: LucideIcons.x, tooltip: 'Close', onTap: () => Navigator.of(context).pop()),
               ],
             ),
+            const SizedBox(height: 22),
+            const SkEyebrow('What happens next'),
+            const SizedBox(height: 12),
+            for (var i = 0; i < steps.length; i++)
+              SkFadeSlide(
+                delay: Duration(milliseconds: 180 + i * 90),
+                dy: 8,
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        width: 30,
+                        child: Column(
+                          children: [
+                            SkPop(
+                              delay: Duration(milliseconds: 240 + i * 90),
+                              child: Container(
+                                width: 28,
+                                height: 28,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Colors.black.withValues(alpha: 0.4),
+                                  border: Border.all(color: _down.withValues(alpha: 0.35)),
+                                ),
+                                child: Icon(steps[i].$1, size: 13, color: Colors.white.withValues(alpha: 0.8)),
+                              ),
+                            ),
+                            if (i < steps.length - 1)
+                              Expanded(
+                                child: Container(width: 1.5, margin: const EdgeInsets.symmetric(vertical: 4), color: Colors.white.withValues(alpha: 0.08)),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(top: 4, bottom: i == steps.length - 1 ? 0 : 14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                steps[i].$2,
+                                style: _pj(12.5, c: Colors.white, w: FontWeight.w600),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(steps[i].$3, style: _pj(11.5, c: Colors.white.withValues(alpha: 0.52), h: 1.4)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             const SizedBox(height: 20),
-            _buildConsequence(LucideIcons.zap, 'Service code paused', 'After $end, new customers cannot connect with your code.'),
-            _buildConsequence(LucideIcons.building2, 'Console locked', 'Your dashboard and tools become unavailable until you subscribe again.'),
-            _buildConsequence(LucideIcons.fileText, 'Your data is kept for 90 days', 'Customers, vehicles and history stay safe. Come back any time to restore everything.'),
-            const SizedBox(height: 6),
             const _Label('Why are you leaving? (optional)'),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
                 for (final r in _reasons)
-                  _PickChip(
-                    label: r,
-                    selected: _reason == r,
-                    color: _down,
-                    onTap: () => setState(() => _reason = _reason == r ? '' : r),
-                  ),
+                  _PickChip(label: r, selected: _reason == r, color: _down, onTap: () => setState(() => _reason = _reason == r ? '' : r)),
               ],
             ),
             const SizedBox(height: 18),
@@ -3067,15 +2748,19 @@ class _CancelDialogState extends ConsumerState<_CancelDialog> {
               alignment: Alignment.topCenter,
               child: _error == null
                   ? const SizedBox(width: double.infinity)
-                  : Padding(padding: const EdgeInsets.only(top: 10), child: Text(_error!, style: _pj(11.5, c: _down))),
+                  : Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: SkNotice(text: _error!),
+                    ),
             ),
-            const SizedBox(height: 20),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            const SizedBox(height: 22),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                _ActionPill(label: 'Keep my plan', primary: true, height: 38, onTap: () => Navigator.of(context).pop()),
-                const SizedBox(width: 8),
-                _ActionPill(label: 'Cancel at period end', icon: LucideIcons.x, height: 38, onTap: _ok ? _submit : null),
+                SkPill(label: 'Cancel at period end', icon: LucideIcons.x, height: 40, tone: _down, onTap: _ok ? _submit : null),
+                SkPill(label: 'Keep my plan', primary: true, height: 40, onTap: () => Navigator.of(context).pop()),
               ],
             ),
           ],
@@ -3085,6 +2770,7 @@ class _CancelDialogState extends ConsumerState<_CancelDialog> {
   }
 }
 
+// ───────────────────────── Checkout wizard ─────────────────────────
 // ───────────────────────── Checkout ─────────────────────────
 class _Quote {
   const _Quote(this.price, this.credit, this.due);
@@ -3139,7 +2825,7 @@ class _CheckoutDialogState extends ConsumerState<_CheckoutDialog> {
 
   _Quote _quote(AppSubscription sub) {
     final d = _planByKey(_plan) ?? _plans[1];
-    final price = _priceFor(d, _yearly).toDouble();
+    final price = _displayPrice(d, _yearly, ref.watch(xpayYearlyPricesProvider)).toDouble();
     var credit = _creditFor(sub, d);
     if (credit > price) credit = price;
     return _Quote(price, credit, price - credit);
@@ -3174,7 +2860,9 @@ class _CheckoutDialogState extends ConsumerState<_CheckoutDialog> {
         // Online payments continue in the branded REVLINE checkout (XPay secure element).
         final router = GoRouter.of(widget.host);
         Navigator.of(context).pop();
-        router.go('/app/subscription/checkout?plan=${Uri.encodeQueryComponent(_plan)}&method=${Uri.encodeQueryComponent(m.id)}');
+        router.go(
+          '/app/subscription/checkout?plan=${Uri.encodeQueryComponent(_plan)}&method=${Uri.encodeQueryComponent(m.id)}${_yearly ? '&period=yearly' : ''}',
+        );
         return;
       }
       _go(2);
@@ -3214,17 +2902,19 @@ class _CheckoutDialogState extends ConsumerState<_CheckoutDialog> {
       if (mounted && s < 2) setState(() => _proc = ++s);
     });
     try {
-      final p = await ref.read(subscriptionActionsProvider).submitPayment(
-        current: sub,
-        merchantName: merchantName,
-        plan: _plan,
-        period: _yearly ? 'yearly' : 'monthly',
-        method: _method,
-        amount: q.due,
-        credit: q.credit,
-        reference: _refC.text,
-        sender: _senderC.text,
-      );
+      final p = await ref
+          .read(subscriptionActionsProvider)
+          .submitPayment(
+            current: sub,
+            merchantName: merchantName,
+            plan: _plan,
+            period: _yearly ? 'yearly' : 'monthly',
+            method: _method,
+            amount: q.due,
+            credit: q.credit,
+            reference: _refC.text,
+            sender: _senderC.text,
+          );
       final elapsed = DateTime.now().difference(started).inMilliseconds;
       if (elapsed < 2300) await Future.delayed(Duration(milliseconds: 2300 - elapsed));
       timer.cancel();
@@ -3244,6 +2934,21 @@ class _CheckoutDialogState extends ConsumerState<_CheckoutDialog> {
     }
   }
 
+  static const _captions = ['Choose plan & billing', "How you'll pay", 'Review and activate'];
+
+  (String, String) _heading(bool free) {
+    switch (_step) {
+      case 0:
+        return ('Choose your plan', 'Pick a plan and billing period. You can switch any time.');
+      case 1:
+        return ('How would you like to pay?', 'Card payments continue on a secure XPay page.');
+      default:
+        return free
+            ? ('Confirm your new plan', 'Nothing to pay today — your unused time covers it.')
+            : ('Send your payment', 'Transfer the exact amount, then enter the reference from your receipt.');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final sub = ref.watch(subscriptionInfoProvider).asData?.value ?? const AppSubscription();
@@ -3256,7 +2961,11 @@ class _CheckoutDialogState extends ConsumerState<_CheckoutDialog> {
     final free = q.due <= 0;
 
     if (_phase == 'processing') {
-      return _DialogShell(maxWidth: 520, tint: def.color, child: _Processing(step: _proc));
+      return _DialogShell(
+        maxWidth: 520,
+        tint: def.color,
+        child: _Processing(step: _proc, color: def.color),
+      );
     }
     if (_phase == 'done' && _result != null) {
       return _DialogShell(
@@ -3273,133 +2982,221 @@ class _CheckoutDialogState extends ConsumerState<_CheckoutDialog> {
     }
 
     const labels = ['Plan', 'Payment', 'Confirm'];
+    final steps = [for (var i = 0; i < labels.length; i++) SkStep(labels[i], caption: _captions[i])];
+    final rtl = isRtl(context);
+    final heading = _heading(free);
+
     final body = AnimatedSize(
-      duration: _med,
+      duration: skDur(context, _med),
       curve: _ease,
       alignment: Alignment.topCenter,
       child: AnimatedSwitcher(
-        duration: _med,
+        duration: skDur(context, const Duration(milliseconds: 360)),
         switchInCurve: _ease,
         switchOutCurve: Curves.easeInCubic,
-        layoutBuilder: (current, previous) => Stack(alignment: AlignmentDirectional.topStart, children: [...previous, if (current != null) current]),
+        layoutBuilder: (current, previous) => Stack(alignment: AlignmentDirectional.topStart, children: [...previous, ?current]),
         transitionBuilder: (child, anim) {
           final incoming = child.key == ValueKey<int>(_step);
-          final dx = (_fwd ? 0.05 : -0.05) * (incoming ? 1 : -1);
+          final dx = (_fwd ? 0.06 : -0.06) * (incoming ? 1 : -1) * (rtl ? -1 : 1);
           return FadeTransition(
             opacity: anim,
-            child: SlideTransition(position: Tween<Offset>(begin: Offset(dx, 0), end: Offset.zero).animate(anim), child: child),
+            child: SlideTransition(
+              position: Tween<Offset>(begin: Offset(dx, 0), end: Offset.zero).animate(anim),
+              child: child,
+            ),
           );
         },
         child: KeyedSubtree(
           key: ValueKey<int>(_step),
-          child: _step == 0 ? _stepPlan(sub) : (_step == 1 ? _stepMethod() : _stepPay(cfg, q, free)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                heading.$1,
+                style: _pj(22, c: Colors.white, w: FontWeight.w700, ls: -0.5),
+              ),
+              const SizedBox(height: 4),
+              Text(heading.$2, style: _pj(12, c: Colors.white.withValues(alpha: 0.55), h: 1.45)),
+              const SizedBox(height: 18),
+              _step == 0 ? _stepPlan(sub) : (_step == 1 ? _stepMethod() : _stepPay(cfg, q, free)),
+            ],
+          ),
         ),
       ),
     );
 
     final summary = _Summary(def: def, yearly: _yearly, q: q, method: free ? 'credit' : _method, step: _step);
 
-    return _DialogShell(
-      maxWidth: 940,
-      tint: def.color,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 22, 24, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: def.color.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: def.color.withValues(alpha: 0.35)),
-                  ),
-                  child: Icon(LucideIcons.zap, size: 18, color: def.color),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        sub.isPaidLive ? 'Update your subscription' : 'Activate your subscription',
-                        style: _pj(20, c: Colors.white, w: FontWeight.w700, ls: -0.3),
-                      ),
-                      Text('Live in under a minute · cancel any time', style: _pj(11.5, c: Colors.white.withValues(alpha: 0.52))),
-                    ],
-                  ),
-                ),
-                const _CloseX(),
-              ],
+    final error = AnimatedSize(
+      duration: _med,
+      curve: _ease,
+      alignment: Alignment.topCenter,
+      child: _error == null
+          ? const SizedBox(width: double.infinity)
+          : Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: SkNotice(text: _error!),
             ),
-            const SizedBox(height: 18),
-            _StepRow(step: _step, labels: labels, skipped: free ? 1 : -1),
-            const SizedBox(height: 20),
-            LayoutBuilder(builder: (context, c) {
-              if (c.maxWidth >= 760) {
-                return Row(
+    );
+
+    Widget footer(bool narrow) {
+      final back = _step > 0
+          ? SkPill(label: 'Back', icon: rtl ? LucideIcons.chevronRight : LucideIcons.chevronLeft, height: 44, onTap: () => _back(q))
+          : SkPill(label: 'Cancel', height: 44, onTap: () => Navigator.of(context).pop());
+      final next = _step < 2
+          ? SkPill(label: 'Continue', trailingIcon: LucideIcons.arrowRight, primary: true, height: 44, expand: narrow, onTap: () => _next(q))
+          : SkPill(
+              label: free ? 'Confirm plan change' : 'I have paid — activate now',
+              icon: LucideIcons.check,
+              primary: true,
+              height: 44,
+              expand: narrow,
+              onTap: () => _pay(sub, q, name),
+            );
+      if (narrow) {
+        return Row(
+          children: [
+            back,
+            const SizedBox(width: 10),
+            Expanded(child: next),
+          ],
+        );
+      }
+      return Row(children: [back, const Spacer(), next]);
+    }
+
+    final title = sub.isPaidLive ? 'Update your subscription' : 'Activate your subscription';
+
+    return _DialogShell(
+      maxWidth: 1000,
+      tint: def.color,
+      child: LayoutBuilder(
+        builder: (context, c) {
+          if (c.maxWidth >= 820) {
+            // The rail's tinted background is a positioned layer so the row
+            // needs no IntrinsicHeight (step bodies contain LayoutBuilders,
+            // which cannot report intrinsic sizes).
+            return Stack(
+              children: [
+                PositionedDirectional(
+                  start: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: 310,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.24),
+                      border: BorderDirectional(end: BorderSide(color: Colors.white.withValues(alpha: 0.07))),
+                    ),
+                  ),
+                ),
+                Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: body),
-                    const SizedBox(width: 20),
-                    SizedBox(width: 290, child: summary),
+                    // Rail: identity, progress, live summary.
+                    Container(
+                      width: 310,
+                      padding: const EdgeInsets.fromLTRB(24, 24, 22, 24),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              SkIconTile(icon: LucideIcons.zap, color: def.color, size: 38, glow: true),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  title,
+                                  style: _pj(15.5, c: Colors.white, w: FontWeight.w700, ls: -0.2),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text('Live in under a minute · cancel any time', style: _pj(11, c: Colors.white.withValues(alpha: 0.5))),
+                          const SizedBox(height: 26),
+                          SkRailStepper(steps: steps, current: _step, skipped: free ? 1 : -1, onStepTap: (i) => _go(i)),
+                          const SizedBox(height: 26),
+                          summary,
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(28, 20, 24, 22),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 520),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Text(
+                                        tr('Step {0} of {1}').replaceAll('{0}', '${_step + 1}').replaceAll('{1}', '3'),
+                                        style: _mono(10.5, c: _redHi, w: FontWeight.w600, ls: 1),
+                                      ),
+                                      const Spacer(),
+                                      SkIconButton(icon: LucideIcons.x, tooltip: 'Close', onTap: () => Navigator.of(context).pop()),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  body,
+                                  error,
+                                ],
+                              ),
+                              Padding(padding: const EdgeInsets.only(top: 22), child: footer(false)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
-                );
-              }
-              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [summary, const SizedBox(height: 18), body]);
-            }),
-            AnimatedSize(
-              duration: _med,
-              curve: _ease,
-              alignment: Alignment.topCenter,
-              child: _error == null
-                  ? const SizedBox(width: double.infinity)
-                  : Padding(
-                padding: const EdgeInsets.only(top: 14),
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: _down.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: _down.withValues(alpha: 0.32)),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(LucideIcons.alertTriangle, size: 14, color: _down),
-                      const SizedBox(width: 10),
-                      Expanded(child: Text(_error!, style: _pj(12, c: _down, h: 1.4))),
-                    ],
-                  ),
                 ),
-              ),
-            ),
-            const SizedBox(height: 18),
-            Row(
+              ],
+            );
+          }
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (_step > 0)
-                  _ActionPill(label: 'Back', icon: LucideIcons.chevronLeft, height: 42, onTap: () => _back(q))
-                else
-                  _ActionPill(label: 'Cancel', height: 42, onTap: () => Navigator.of(context).pop()),
-                const Spacer(),
-                if (_step < 2)
-                  _ActionPill(label: 'Continue', trailingIcon: LucideIcons.arrowRight, primary: true, height: 42, onTap: () => _next(q))
-                else
-                  _ActionPill(
-                    label: free ? 'Confirm plan change' : 'I have paid — activate now',
-                    icon: LucideIcons.check,
-                    primary: true,
-                    height: 42,
-                    onTap: () => _pay(sub, q, name),
-                  ),
+                Row(
+                  children: [
+                    SkIconTile(icon: LucideIcons.zap, color: def.color, size: 36, glow: true),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: _pj(16, c: Colors.white, w: FontWeight.w700, ls: -0.2),
+                          ),
+                          Text('Live in under a minute · cancel any time', style: _pj(10.5, c: Colors.white.withValues(alpha: 0.5))),
+                        ],
+                      ),
+                    ),
+                    SkIconButton(icon: LucideIcons.x, tooltip: 'Close', onTap: () => Navigator.of(context).pop()),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                SkStepper(steps: steps, current: _step, skipped: free ? 1 : -1, compact: true),
+                const SizedBox(height: 18),
+                body,
+                error,
+                const SizedBox(height: 18),
+                summary,
+                const SizedBox(height: 18),
+                footer(true),
               ],
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -3409,29 +3206,27 @@ class _CheckoutDialogState extends ConsumerState<_CheckoutDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _PeriodToggle(yearly: _yearly, onChanged: (v) => setState(() => _yearly = v)),
-        const SizedBox(height: 14),
-        for (final d in _plans)
+        _PeriodSwitch(yearly: _yearly, onChanged: (v) => setState(() => _yearly = v)),
+        const SizedBox(height: 16),
+        for (var i = 0; i < _plans.length; i++)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
-            child: _PlanPick(
-              def: d,
-              yearly: _yearly,
-              selected: _plan == d.key,
-              current: sub.isPaidLive && sub.plan == d.key,
-              onTap: () => setState(() => _plan = d.key),
+            child: SkFadeSlide(
+              delay: Duration(milliseconds: 60 + i * 60),
+              dy: 8,
+              child: _PlanPick(
+                def: _plans[i],
+                yearly: _yearly,
+                selected: _plan == _plans[i].key,
+                current: sub.isPaidLive && sub.plan == _plans[i].key,
+                onTap: () => setState(() => _plan = _plans[i].key),
+              ),
             ),
           ),
         if (extending)
-          Text(
-            'Same plan: the new period is added on top of your current one (until ${_fmtDate(sub.periodEnd)}).',
-            style: _pj(11.5, c: Colors.white.withValues(alpha: 0.52), h: 1.4),
-          )
+          _Hint(icon: LucideIcons.calendarPlus, text: 'Same plan: the new period is added on top of your current one (until ${_fmtDate(sub.periodEnd)}).')
         else if (sub.isPaidLive)
-          Text(
-            'Switching plans credits the unused time from your current plan automatically.',
-            style: _pj(11.5, c: Colors.white.withValues(alpha: 0.52), h: 1.4),
-          ),
+          const _Hint(icon: LucideIcons.rotateCcw, text: 'Switching plans credits the unused time from your current plan automatically.'),
       ],
     );
   }
@@ -3445,60 +3240,72 @@ class _CheckoutDialogState extends ConsumerState<_CheckoutDialog> {
       final usable = m.available && periodOk;
       final (icon, color, title, text, tag) = switch (m.id) {
         'instapay' => (
-            LucideIcons.zap,
-            _gold,
-            'InstaPay',
-            m.available ? 'Send from your InstaPay app in seconds. Your plan activates instantly.' : 'Currently unavailable.',
-            m.available ? 'Recommended' : null,
-          ),
+          LucideIcons.zap,
+          _gold,
+          'InstaPay',
+          m.available ? 'Send from your InstaPay app in seconds. Your plan activates instantly.' : 'Currently unavailable.',
+          m.available ? 'Recommended' : null,
+        ),
         'bank' => (
-            LucideIcons.building2,
-            _cyan,
-            'Bank transfer',
-            m.available ? 'Transfer from any Egyptian bank account. Your plan activates instantly.' : 'Currently unavailable.',
-            null,
-          ),
+          LucideIcons.building2,
+          _cyan,
+          'Bank transfer',
+          m.available ? 'Transfer from any Egyptian bank account. Your plan activates instantly.' : 'Currently unavailable.',
+          null,
+        ),
         _ => (
-            LucideIcons.creditCard,
-            _redHi,
-            m.provider == 'xpay' ? 'Card & wallets' : m.label,
-            !m.available
-                ? 'Currently unavailable.'
-                : !periodOk
-                    ? 'Online payments are billed monthly. Switch to monthly billing to pay by card.'
-                    : 'Pay securely with your card or wallet through XPay. Your plan activates as soon as the payment is confirmed.',
-            usable ? 'Instant' : null,
-          ),
+          LucideIcons.creditCard,
+          _redHi,
+          m.provider == 'xpay' ? 'Card & wallets' : m.label,
+          !m.available
+              ? 'Currently unavailable.'
+              : !periodOk
+              ? 'Online payments are billed monthly. Switch to monthly billing to pay by card.'
+              : 'Pay securely with your card or wallet through XPay. Your plan activates as soon as the payment is confirmed.',
+          usable ? 'Instant' : null,
+        ),
       };
       if (cards.isNotEmpty) cards.add(const SizedBox(height: 10));
-      cards.add(_MethodCard(
-        icon: icon,
-        color: usable ? color : Colors.white.withValues(alpha: 0.5),
-        title: title,
-        text: text,
-        tag: tag,
-        selected: _method == m.id && usable,
-        disabled: !usable,
-        onTap: () => setState(() {
-          if (usable) {
-            _method = m.id;
-            _error = null;
-          } else {
-            _error = !m.available
-                ? 'This payment method is not available right now.'
-                : 'Online payments are billed monthly. Switch to monthly billing to pay by card.';
-          }
-        }),
-      ));
+      cards.add(
+        SkFadeSlide(
+          delay: Duration(milliseconds: 60 + cards.length * 30),
+          dy: 8,
+          child: _MethodCard(
+            icon: icon,
+            color: usable ? color : Colors.white.withValues(alpha: 0.5),
+            title: title,
+            text: text,
+            tag: tag,
+            online: m.online,
+            selected: _method == m.id && usable,
+            disabled: !usable,
+            onTap: () => setState(() {
+              if (usable) {
+                _method = m.id;
+                _error = null;
+              } else {
+                _error = !m.available
+                    ? 'This payment method is not available right now.'
+                    : 'Online payments are billed monthly. Switch to monthly billing to pay by card.';
+              }
+            }),
+          ),
+        ),
+      );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _Label('How would you like to pay?'),
         if (async.isLoading && methods.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 18),
-            child: Text('Loading payment methods…', style: _pj(12, c: Colors.white.withValues(alpha: 0.5))),
+            child: Row(
+              children: [
+                const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: _redHi)),
+                const SizedBox(width: 10),
+                Text('Loading payment methods…', style: _pj(12, c: Colors.white.withValues(alpha: 0.5))),
+              ],
+            ),
           )
         else if (methods.isEmpty)
           Text('No payment method is available right now.', style: _pj(12, c: Colors.white.withValues(alpha: 0.5)))
@@ -3514,19 +3321,22 @@ class _CheckoutDialogState extends ConsumerState<_CheckoutDialog> {
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
           color: _up.withValues(alpha: 0.10),
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: _up.withValues(alpha: 0.30)),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(LucideIcons.checkCircle2, size: 20, color: _up),
+            const SkIconTile(icon: LucideIcons.checkCircle2, color: _up, size: 40),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Nothing to pay today', style: _pj(16, c: Colors.white, w: FontWeight.w700)),
+                  Text(
+                    'Nothing to pay today',
+                    style: _pj(16, c: Colors.white, w: FontWeight.w700),
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     'Your unused time (${Fmt.egp(q.credit)}) covers this plan. Confirm to switch right away.',
@@ -3541,28 +3351,23 @@ class _CheckoutDialogState extends ConsumerState<_CheckoutDialog> {
     }
 
     final instapay = _method == 'instapay';
+    final accent = instapay ? _gold : _cyan;
     final dest = instapay
         ? [
-      _CopyRow(label: 'Send to (InstaPay address)', value: cfg.instapayAddress, mono: true, accent: _gold),
-      _CopyRow(label: 'Account name', value: cfg.instapayName),
-    ]
+            _CopyRow(label: 'Send to (InstaPay address)', value: cfg.instapayAddress, mono: true, accent: _gold),
+            _CopyRow(label: 'Account name', value: cfg.instapayName),
+          ]
         : [
-      _CopyRow(label: 'Bank', value: cfg.bankName),
-      _CopyRow(label: 'Account name', value: cfg.bankAccountName),
-      _CopyRow(label: 'Account / IBAN', value: cfg.bankAccount, mono: true, accent: _cyan),
-    ];
+            _CopyRow(label: 'Bank', value: cfg.bankName),
+            _CopyRow(label: 'Account name', value: cfg.bankAccountName),
+            _CopyRow(label: 'Account / IBAN', value: cfg.bankAccount, mono: true, accent: _cyan),
+          ];
 
     final instructions = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         ...dest,
-        _CopyRow(
-          label: 'Exact amount',
-          value: q.due.toStringAsFixed(q.due == q.due.roundToDouble() ? 0 : 2),
-          mono: true,
-          suffix: 'EGP',
-          accent: _up,
-        ),
+        _CopyRow(label: 'Exact amount', value: q.due.toStringAsFixed(q.due == q.due.roundToDouble() ? 0 : 2), mono: true, suffix: 'EGP', accent: _up),
         _CopyRow(label: 'Payment note (so we can match it)', value: _note, mono: true, accent: _gold),
       ],
     );
@@ -3573,50 +3378,81 @@ class _CheckoutDialogState extends ConsumerState<_CheckoutDialog> {
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: (instapay ? _gold : _cyan).withValues(alpha: 0.3)),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: accent.withValues(alpha: 0.3)),
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [(instapay ? _gold : _cyan).withValues(alpha: 0.11), Colors.black.withValues(alpha: 0.42)],
+              colors: [accent.withValues(alpha: 0.11), Colors.black.withValues(alpha: 0.42)],
             ),
           ),
-          child: LayoutBuilder(builder: (context, c) {
-            final qr = instapay && cfg.instapayAddress.trim().isNotEmpty
-                ? Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
-              child: QrImageView(
-                data: cfg.instapayAddress,
-                size: 112,
-                backgroundColor: Colors.white,
-                eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: _ink),
-                dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: _ink),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(instapay ? LucideIcons.zap : LucideIcons.building2, size: 15, color: accent),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      instapay ? 'InstaPay' : 'Bank transfer',
+                      style: _pj(13, c: Colors.white, w: FontWeight.w700),
+                    ),
+                  ),
+                  Text('Tap any line to copy', style: _pj(10.5, c: Colors.white.withValues(alpha: 0.45))),
+                ],
               ),
-            )
-                : null;
-            if (qr != null && c.maxWidth >= 480) {
-              return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: instructions), const SizedBox(width: 16), qr]);
-            }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                instructions,
-                if (qr != null) ...[const SizedBox(height: 12), Center(child: qr)],
-              ],
-            );
-          }),
+              const SizedBox(height: 12),
+              LayoutBuilder(
+                builder: (context, c) {
+                  final qr = instapay && cfg.instapayAddress.trim().isNotEmpty
+                      ? Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+                          child: QrImageView(
+                            data: cfg.instapayAddress,
+                            size: 112,
+                            backgroundColor: Colors.white,
+                            eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: _ink),
+                            dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: _ink),
+                          ),
+                        )
+                      : null;
+                  if (qr != null && c.maxWidth >= 480) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: instructions),
+                        const SizedBox(width: 16),
+                        qr,
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      instructions,
+                      if (qr != null) ...[const SizedBox(height: 12), Center(child: qr)],
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
         ),
         if (!cfg.configured) ...[
           const SizedBox(height: 10),
-          Text(
-            'Demo payment details: set platform/billing in your database to show your real InstaPay and bank details.',
-            style: _pj(10.5, c: _gold, h: 1.4),
-          ),
+          Text('Demo payment details: set platform/billing in your database to show your real InstaPay and bank details.', style: _pj(10.5, c: _gold, h: 1.4)),
         ],
-        const SizedBox(height: 16),
+        const SizedBox(height: 18),
         const _Label('Transaction reference number *'),
-        _Field(controller: _refC, hint: 'From your InstaPay / bank receipt', icon: LucideIcons.hash, caps: true, onChanged: (_) => setState(() => _error = null)),
+        _Field(
+          controller: _refC,
+          hint: 'From your InstaPay / bank receipt',
+          icon: LucideIcons.hash,
+          caps: true,
+          onChanged: (_) => setState(() => _error = null),
+        ),
         const SizedBox(height: 12),
         const _Label('Sender name or InstaPay address (optional)'),
         _Field(controller: _senderC, hint: 'Who sent the payment?', icon: LucideIcons.user),
@@ -3637,7 +3473,123 @@ class _CheckoutDialogState extends ConsumerState<_CheckoutDialog> {
   }
 }
 
-class _PlanPick extends StatelessWidget {
+class _Hint extends StatelessWidget {
+  const _Hint({required this.icon, required this.text});
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 13, color: Colors.white.withValues(alpha: 0.45)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text, style: _pj(11.5, c: Colors.white.withValues(alpha: 0.52), h: 1.4)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Selectable card with a radio indicator (plan / payment method pickers).
+class _SelectCard extends StatefulWidget {
+  const _SelectCard({required this.color, required this.selected, required this.onTap, required this.child, this.disabled = false});
+  final Color color;
+  final bool selected;
+  final bool disabled;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  State<_SelectCard> createState() => _SelectCardState();
+}
+
+class _SelectCardState extends State<_SelectCard> {
+  bool _hl = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.color;
+    final sel = widget.selected;
+    return Semantics(
+      button: true,
+      selected: sel,
+      enabled: !widget.disabled,
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        onShowHoverHighlight: (v) => setState(() => _hl = v),
+        onShowFocusHighlight: (v) => setState(() => _hl = v),
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onTap();
+              return null;
+            },
+          ),
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedOpacity(
+            duration: _fast,
+            opacity: widget.disabled ? 0.55 : 1,
+            child: AnimatedContainer(
+              duration: _med,
+              curve: _ease,
+              transform: Matrix4.translationValues(0, _hl && !sel ? -1.5 : 0, 0),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: sel
+                      ? [c.withValues(alpha: 0.18), Colors.black.withValues(alpha: 0.38)]
+                      : [Colors.white.withValues(alpha: _hl ? 0.06 : 0.03), Colors.black.withValues(alpha: 0.38)],
+                ),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: sel ? c : Colors.white.withValues(alpha: _hl ? 0.16 : 0.08),
+                  width: sel ? 1.5 : 1,
+                ),
+                boxShadow: [BoxShadow(color: c.withValues(alpha: sel ? 0.20 : 0), blurRadius: 24, spreadRadius: -4)],
+              ),
+              child: Row(
+                children: [
+                  Expanded(child: widget.child),
+                  const SizedBox(width: 12),
+                  AnimatedContainer(
+                    duration: _med,
+                    curve: _ease,
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: sel ? c : Colors.transparent,
+                      border: Border.all(color: sel ? c : Colors.white.withValues(alpha: 0.24), width: 1.5),
+                    ),
+                    child: AnimatedScale(
+                      scale: sel ? 1 : 0,
+                      duration: _med,
+                      curve: Curves.easeOutBack,
+                      child: const Icon(LucideIcons.check, size: 13, color: _ink),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PlanPick extends ConsumerWidget {
   const _PlanPick({required this.def, required this.yearly, required this.selected, required this.current, required this.onTap});
   final _PlanDef def;
   final bool yearly;
@@ -3646,75 +3598,55 @@ class _PlanPick extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: _med,
-      curve: _ease,
-      decoration: BoxDecoration(
-        color: selected ? def.color.withValues(alpha: 0.12) : Colors.black.withValues(alpha: 0.38),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: selected ? def.color : Colors.white.withValues(alpha: 0.08), width: selected ? 1.5 : 1),
-        boxShadow: [BoxShadow(color: def.color.withValues(alpha: selected ? 0.18 : 0), blurRadius: 24)],
-      ),
-      child: _Tap(
-        radius: 18,
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(color: def.color.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(13)),
-                child: Icon(def.icon, size: 17, color: def.color),
-              ),
-              const SizedBox(width: 13),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final price = _displayPrice(def, yearly, ref.watch(xpayYearlyPricesProvider));
+    return _SelectCard(
+      color: def.color,
+      selected: selected,
+      onTap: onTap,
+      child: Row(
+        children: [
+          SkIconTile(icon: def.icon, color: def.color, size: 40),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Wrap(
-                      spacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(def.name, style: _pj(16, c: Colors.white, w: FontWeight.w700)),
-                        if (current) _Badge(label: 'Current', color: _up, icon: LucideIcons.check),
-                        if (def.popular && !current) _Badge(label: 'Popular', color: def.color, icon: LucideIcons.star),
-                      ],
+                    Text(
+                      def.name,
+                      style: _pj(15.5, c: Colors.white, w: FontWeight.w700),
                     ),
-                    const SizedBox(height: 3),
-                    Text(def.tagline, maxLines: 1, overflow: TextOverflow.ellipsis, style: _pj(11, c: Colors.white.withValues(alpha: 0.5))),
+                    if (current) const SkBadge(label: 'Current', color: _up, icon: LucideIcons.check),
+                    if (def.popular && !current) SkBadge(label: 'Popular', color: def.color, icon: LucideIcons.star),
                   ],
                 ),
-              ),
-              const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  AnimatedSwitcher(
-                    duration: _fast,
-                    child: Text(Fmt.egp(_priceFor(def, yearly).toDouble()), key: ValueKey(yearly), style: _mono(14, w: FontWeight.w600)),
-                  ),
-                  Text(yearly ? 'per year' : 'per month', style: _pj(10, c: Colors.white.withValues(alpha: 0.48))),
-                ],
-              ),
-              const SizedBox(width: 12),
-              AnimatedContainer(
-                duration: _med,
-                curve: _ease,
-                width: 22,
-                height: 22,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: selected ? def.color : Colors.transparent,
-                  border: Border.all(color: selected ? def.color : Colors.white.withValues(alpha: 0.24), width: 1.5),
+                const SizedBox(height: 3),
+                Text(
+                  def.tagline,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _pj(11, c: Colors.white.withValues(alpha: 0.5)),
                 ),
-                child: AnimatedScale(scale: selected ? 1 : 0, duration: _med, curve: Curves.easeOutBack, child: const Icon(LucideIcons.check, size: 13, color: _ink)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              SkRoll(
+                value: '$price',
+                child: Text(Fmt.egp(price.toDouble()), style: _mono(14, w: FontWeight.w600)),
               ),
+              Text(yearly ? 'per year' : 'per month', style: _pj(10, c: Colors.white.withValues(alpha: 0.48))),
             ],
           ),
-        ),
+        ],
       ),
     );
   }
@@ -3730,6 +3662,7 @@ class _MethodCard extends StatelessWidget {
     required this.onTap,
     this.tag,
     this.disabled = false,
+    this.online = false,
   });
 
   final IconData icon;
@@ -3739,80 +3672,51 @@ class _MethodCard extends StatelessWidget {
   final String? tag;
   final bool selected;
   final bool disabled;
+  final bool online;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Opacity(
-      opacity: disabled ? 0.55 : 1,
-      child: AnimatedContainer(
-        duration: _med,
-        curve: _ease,
-        decoration: BoxDecoration(
-          color: selected ? color.withValues(alpha: 0.12) : Colors.black.withValues(alpha: 0.38),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: selected ? color : Colors.white.withValues(alpha: 0.08), width: selected ? 1.5 : 1),
-          boxShadow: [BoxShadow(color: color.withValues(alpha: selected ? 0.18 : 0), blurRadius: 24)],
-        ),
-        child: _Tap(
-          radius: 18,
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(
+    return _SelectCard(
+      color: color,
+      selected: selected,
+      disabled: disabled,
+      onTap: onTap,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SkIconTile(icon: icon, color: color, size: 42),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(color: color.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(13)),
-                  child: Icon(icon, size: 18, color: color),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      title,
+                      style: _pj(15, c: Colors.white, w: FontWeight.w700),
+                    ),
+                    if (tag != null)
+                      SkBadge(label: tag!, color: disabled ? Colors.white.withValues(alpha: 0.5) : _up, icon: disabled ? LucideIcons.clock : LucideIcons.check),
+                    if (online && !disabled) SkBadge(label: 'Secure page', color: Colors.white.withValues(alpha: 0.6), icon: LucideIcons.lock),
+                  ],
                 ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(title, style: _pj(15.5, c: Colors.white, w: FontWeight.w700)),
-                          if (tag != null)
-                            _Badge(
-                              label: tag!,
-                              color: disabled ? Colors.white.withValues(alpha: 0.5) : _up,
-                              icon: disabled ? LucideIcons.clock : LucideIcons.check,
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      Text(text, style: _pj(11.5, c: Colors.white.withValues(alpha: 0.52), h: 1.4)),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                AnimatedContainer(
-                  duration: _med,
-                  curve: _ease,
-                  width: 22,
-                  height: 22,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: selected ? color : Colors.transparent,
-                    border: Border.all(color: selected ? color : Colors.white.withValues(alpha: 0.24), width: 1.5),
-                  ),
-                  child: AnimatedScale(scale: selected ? 1 : 0, duration: _med, curve: Curves.easeOutBack, child: const Icon(LucideIcons.check, size: 13, color: _ink)),
-                ),
+                const SizedBox(height: 4),
+                Text(text, style: _pj(11.5, c: Colors.white.withValues(alpha: 0.52), h: 1.4)),
               ],
             ),
           ),
-        ),
+        ],
       ),
     );
   }
 }
 
-class _CopyRow extends StatelessWidget {
+class _CopyRow extends StatefulWidget {
   const _CopyRow({required this.label, required this.value, this.mono = false, this.suffix, this.accent});
   final String label;
   final String value;
@@ -3821,18 +3725,43 @@ class _CopyRow extends StatelessWidget {
   final Color? accent;
 
   @override
+  State<_CopyRow> createState() => _CopyRowState();
+}
+
+class _CopyRowState extends State<_CopyRow> {
+  bool _copied = false;
+  Timer? _t;
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _onCopy() async {
+    await _copy(context, widget.label, widget.value);
+    if (!mounted || widget.value.trim().isEmpty) return;
+    setState(() => _copied = true);
+    _t?.cancel();
+    _t = Timer(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 8),
       child: _Tap(
         radius: 12,
-        onTap: () => _copy(context, label, value),
-        child: Container(
+        onTap: _onCopy,
+        child: AnimatedContainer(
+          duration: _med,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.42),
+            color: Colors.black.withValues(alpha: 0.40),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+            border: Border.all(color: _copied ? _up.withValues(alpha: 0.5) : Colors.white.withValues(alpha: 0.08)),
           ),
           child: Row(
             children: [
@@ -3841,7 +3770,7 @@ class _CopyRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      label.toUpperCase(),
+                      widget.label.toUpperCase(),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: _pj(8.5, c: Colors.white.withValues(alpha: 0.45), w: FontWeight.w600, ls: 1),
@@ -3851,15 +3780,15 @@ class _CopyRow extends StatelessWidget {
                       children: [
                         Flexible(
                           child: Text(
-                            value,
+                            widget.value,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: mono ? _mono(14, c: accent ?? Colors.white, w: FontWeight.w600) : _pj(13, c: Colors.white, w: FontWeight.w600),
+                            style: widget.mono ? _mono(14, c: widget.accent ?? Colors.white, w: FontWeight.w600) : _pj(13, c: Colors.white, w: FontWeight.w600),
                           ),
                         ),
-                        if (suffix != null) ...[
+                        if (widget.suffix != null) ...[
                           const SizedBox(width: 6),
-                          Text(suffix!, style: _mono(10, c: Colors.white.withValues(alpha: 0.5))),
+                          Text(widget.suffix!, style: _mono(10, c: Colors.white.withValues(alpha: 0.5))),
                         ],
                       ],
                     ),
@@ -3867,7 +3796,13 @@ class _CopyRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Icon(LucideIcons.copy, size: 14, color: Colors.white.withValues(alpha: 0.5)),
+              AnimatedSwitcher(
+                duration: _fast,
+                transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+                child: _copied
+                    ? const Icon(LucideIcons.check, key: ValueKey('ok'), size: 14, color: _up)
+                    : Icon(LucideIcons.copy, key: const ValueKey('cp'), size: 14, color: Colors.white.withValues(alpha: 0.5)),
+              ),
             ],
           ),
         ),
@@ -3876,6 +3811,7 @@ class _CopyRow extends StatelessWidget {
   }
 }
 
+/// Live order summary styled as a ticket stub.
 class _Summary extends StatelessWidget {
   const _Summary({required this.def, required this.yearly, required this.q, required this.method, required this.step});
   final _PlanDef def;
@@ -3886,12 +3822,22 @@ class _Summary extends StatelessWidget {
 
   Widget _buildLine(String k, String v, {Color? c}) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 9),
       child: Row(
         children: [
-          Text(k, style: _pj(12, c: Colors.white.withValues(alpha: 0.52))),
-          const Spacer(),
-          Flexible(child: Text(v, maxLines: 1, overflow: TextOverflow.ellipsis, style: _pj(12, c: c ?? Colors.white, w: FontWeight.w600))),
+          Expanded(
+            child: Text(k, style: _pj(11.5, c: Colors.white.withValues(alpha: 0.52))),
+          ),
+          const SizedBox(width: 10),
+          Flexible(
+            child: Text(
+              v,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.end,
+              style: _pj(11.5, c: c ?? Colors.white, w: FontWeight.w600),
+            ),
+          ),
         ],
       ),
     );
@@ -3902,60 +3848,74 @@ class _Summary extends StatelessWidget {
     return AnimatedContainer(
       duration: _med,
       curve: _ease,
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: def.color.withValues(alpha: 0.32)),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: def.color.withValues(alpha: 0.30)),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [def.color.withValues(alpha: 0.12), Colors.black.withValues(alpha: 0.42)],
+          colors: [def.color.withValues(alpha: 0.12), Colors.black.withValues(alpha: 0.45)],
         ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('ORDER SUMMARY', style: _pj(9.5, c: Colors.white.withValues(alpha: 0.48), ls: 1.2, w: FontWeight.w600)),
-          const SizedBox(height: 14),
+          Text(
+            'ORDER SUMMARY',
+            style: _pj(9.5, c: Colors.white.withValues(alpha: 0.48), ls: 1.2, w: FontWeight.w600),
+          ),
+          const SizedBox(height: 12),
           Row(
             children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(color: def.color.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(12)),
-                child: Icon(def.icon, size: 16, color: def.color),
-              ),
-              const SizedBox(width: 12),
+              SkIconTile(icon: def.icon, color: def.color, size: 34),
+              const SizedBox(width: 11),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('${def.name} plan', style: _pj(15, c: Colors.white, w: FontWeight.w700)),
-                    Text(_periodLabel(yearly ? 'yearly' : 'monthly'), style: _pj(11, c: Colors.white.withValues(alpha: 0.5))),
-                  ],
+                child: SkRoll(
+                  value: '${def.key}|$yearly',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${def.name} plan',
+                        style: _pj(14.5, c: Colors.white, w: FontWeight.w700),
+                      ),
+                      Text(_periodLabel(yearly ? 'yearly' : 'monthly'), style: _pj(10.5, c: Colors.white.withValues(alpha: 0.5))),
+                    ],
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          Container(height: 1, color: Colors.white.withValues(alpha: 0.08)),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           _buildLine('Plan price', Fmt.egp(q.price)),
-          if (yearly) _buildLine('Yearly saving', '2 months free', c: _up),
+          if (yearly) _buildLine('Subscription period', '12 months'),
+          if (yearly && def.monthly * 12 - q.price == def.monthly * 2)
+            _buildLine('Yearly saving', '2 months free', c: _up)
+          else if (yearly && def.monthly * 12 - q.price > 0)
+            _buildLine('Yearly saving', Fmt.egp(def.monthly * 12 - q.price), c: _up),
           if (q.credit > 0) _buildLine('Unused time credit', '- ${Fmt.egp(q.credit)}', c: _up),
           if (step >= 1 && q.due > 0) _buildLine('Payment method', _methodLabel(method)),
-          const SizedBox(height: 4),
-          Container(height: 1, color: Colors.white.withValues(alpha: 0.08)),
-          const SizedBox(height: 14),
+          const SkPerforation(notch: 16),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text('DUE TODAY', style: _pj(9.5, c: Colors.white.withValues(alpha: 0.48), ls: 1.2, w: FontWeight.w600)),
-              const Spacer(),
-              _CountUp(value: q.due, format: (v) => Fmt.egp(v), style: _mono(20, c: def.color, w: FontWeight.w600)),
+              Expanded(
+                child: Text(
+                  'DUE TODAY',
+                  style: _pj(9.5, c: Colors.white.withValues(alpha: 0.48), ls: 1.2, w: FontWeight.w600),
+                ),
+              ),
+              SkCountUp(
+                key: ValueKey(q.due),
+                value: q.due,
+                duration: const Duration(milliseconds: 700),
+                format: (v) => Fmt.egp(v),
+                style: _mono(20, c: def.color, w: FontWeight.w600),
+              ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -3975,144 +3935,74 @@ class _Summary extends StatelessWidget {
   }
 }
 
-class _StepRow extends StatelessWidget {
-  const _StepRow({required this.step, required this.labels, required this.skipped});
-  final int step;
-  final List<String> labels;
-  final int skipped;
-
-  Widget _buildNode(int i) {
-    final done = i < step || (i == skipped && step > i - 1 && step >= 2);
-    final cur = i == step;
-    final reached = i <= step || done;
-    return Row(
-      children: [
-        AnimatedContainer(
-          duration: _med,
-          curve: _ease,
-          width: 26,
-          height: 26,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: reached ? _red.withValues(alpha: cur ? 0.28 : 0.16) : Colors.black.withValues(alpha: 0.42),
-            border: Border.all(
-              color: reached ? _redHi.withValues(alpha: cur ? 1 : 0.5) : Colors.white.withValues(alpha: 0.12),
-              width: cur ? 1.5 : 1,
-            ),
-            boxShadow: [BoxShadow(color: _red.withValues(alpha: cur ? 0.35 : 0), blurRadius: 12)],
-          ),
-          child: AnimatedSwitcher(
-            duration: _fast,
-            transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
-            child: done && !cur
-                ? const Icon(LucideIcons.check, key: ValueKey('c'), size: 13, color: _redHi)
-                : Text(
-              '${i + 1}',
-              key: ValueKey('n$i'),
-              style: _mono(10.5, c: reached ? _redHi : Colors.white.withValues(alpha: 0.4), w: FontWeight.w600),
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        AnimatedDefaultTextStyle(
-          duration: _fast,
-          style: _pj(
-            11.5,
-            c: cur ? Colors.white : (reached ? Colors.white.withValues(alpha: 0.72) : Colors.white.withValues(alpha: 0.42)),
-            w: cur ? FontWeight.w600 : FontWeight.w400,
-          ),
-          child: Text(labels[i]),
-        ),
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        for (var i = 0; i < labels.length; i++) ...[
-          _buildNode(i),
-          if (i != labels.length - 1)
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: SizedBox(
-                  height: 3,
-                  child: Stack(
-                    children: [
-                      Container(color: Colors.white.withValues(alpha: 0.08)),
-                      TweenAnimationBuilder<double>(
-                        tween: Tween<double>(end: i < step ? 1 : 0),
-                        duration: const Duration(milliseconds: 500),
-                        curve: _ease,
-                        builder: (_, t, __) => Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: FractionallySizedBox(widthFactor: t, child: Container(height: 3, color: _redHi)),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ],
-    );
-  }
-}
-
 class _Processing extends StatelessWidget {
-  const _Processing({required this.step});
+  const _Processing({required this.step, required this.color});
   final int step;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
     const items = ['Checking your reference number', 'Securing your payment', 'Activating your plan'];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 34, 28, 34),
+      padding: const EdgeInsets.fromLTRB(28, 34, 28, 30),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const _Orbit(),
+          _Orbit(progress: (step + 0.5) / items.length, color: color),
           const SizedBox(height: 22),
-          Text('Setting things up…', style: _pj(20, c: Colors.white, w: FontWeight.w700)),
+          Text(
+            'Setting things up…',
+            style: _pj(20, c: Colors.white, w: FontWeight.w700),
+          ),
           const SizedBox(height: 6),
           Text('This only takes a moment.', style: _pj(12, c: Colors.white.withValues(alpha: 0.55))),
-          const SizedBox(height: 22),
+          const SizedBox(height: 24),
           for (var i = 0; i < items.length; i++)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
+            IntrinsicHeight(
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  AnimatedSwitcher(
-                    duration: _med,
-                    transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
-                    child: i < step
-                        ? const Icon(LucideIcons.checkCircle2, key: ValueKey('d'), size: 18, color: _up)
-                        : (i == step
-                        ? const SizedBox(
-                      key: ValueKey('s'),
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: _redHi),
-                    )
-                        : Container(
-                      key: const ValueKey('p'),
-                      width: 8,
-                      height: 8,
-                      margin: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: 0.18)),
-                    )),
+                  SizedBox(
+                    width: 26,
+                    child: Column(
+                      children: [
+                        AnimatedSwitcher(
+                          duration: _med,
+                          transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+                          child: i < step
+                              ? const SkStepNode(key: ValueKey('d'), index: 0, done: true, current: false, size: 24)
+                              : (i == step
+                                    ? const SizedBox(
+                                        key: ValueKey('s'),
+                                        width: 24,
+                                        height: 24,
+                                        child: Padding(
+                                          padding: EdgeInsets.all(3),
+                                          child: CircularProgressIndicator(strokeWidth: 2, color: _redHi),
+                                        ),
+                                      )
+                                    : SkStepNode(key: const ValueKey('p'), index: i, done: false, current: false, size: 24)),
+                        ),
+                        if (i < items.length - 1)
+                          Expanded(
+                            child: Container(
+                              width: 1.5,
+                              margin: const EdgeInsets.symmetric(vertical: 3),
+                              color: i < step ? _redHi.withValues(alpha: 0.6) : Colors.white.withValues(alpha: 0.08),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                   const SizedBox(width: 12),
-                  Text(
-                    items[i],
-                    style: _pj(
-                      13,
-                      c: i <= step ? Colors.white : Colors.white.withValues(alpha: 0.4),
-                      w: i == step ? FontWeight.w600 : FontWeight.w400,
+                  Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.only(top: 3, bottom: i == items.length - 1 ? 0 : 14),
+                      child: AnimatedDefaultTextStyle(
+                        duration: _fast,
+                        style: _pj(13, c: i <= step ? Colors.white : Colors.white.withValues(alpha: 0.4), w: i == step ? FontWeight.w600 : FontWeight.w400),
+                        child: Text(items[i]),
+                      ),
                     ),
                   ),
                 ],
@@ -4125,14 +4015,22 @@ class _Processing extends StatelessWidget {
 }
 
 class _Orbit extends StatefulWidget {
-  const _Orbit();
+  const _Orbit({required this.progress, required this.color});
+  final double progress;
+  final Color color;
 
   @override
   State<_Orbit> createState() => _OrbitState();
 }
 
 class _OrbitState extends State<_Orbit> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600))..repeat();
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!skReduced(context) && !_c.isAnimating) _c.repeat();
+  }
 
   @override
   void dispose() {
@@ -4142,28 +4040,69 @@ class _OrbitState extends State<_Orbit> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 84,
-      height: 84,
-      child: AnimatedBuilder(
-        animation: _c,
-        builder: (_, __) => Stack(
-          alignment: Alignment.center,
-          children: [
-            Container(
-              width: 60 + 24 * _c.value,
-              height: 60 + 24 * _c.value,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: _redHi.withValues(alpha: 0.45 * (1 - _c.value)), width: 2),
-              ),
-            ),
-            RotationTransition(turns: _c, child: const Icon(LucideIcons.refreshCw, size: 28, color: _redHi)),
-          ],
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(end: widget.progress.clamp(0.0, 1.0)),
+      duration: const Duration(milliseconds: 600),
+      curve: _ease,
+      builder: (context, p, _) => SizedBox(
+        width: 96,
+        height: 96,
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (_, _) => CustomPaint(
+            painter: _OrbitPainter(progress: p, spin: _c.value, color: widget.color),
+            child: const Center(child: Icon(LucideIcons.shieldCheck, size: 26, color: Colors.white)),
+          ),
         ),
       ),
     );
   }
+}
+
+class _OrbitPainter extends CustomPainter {
+  _OrbitPainter({required this.progress, required this.spin, required this.color});
+  final double progress;
+  final double spin;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final r = size.shortestSide / 2 - 6;
+    final rect = Rect.fromCircle(center: c, radius: r);
+    canvas.drawCircle(
+      c,
+      r,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4
+        ..color = Colors.white.withValues(alpha: 0.08),
+    );
+    canvas.drawArc(
+      rect,
+      -math.pi / 2,
+      2 * math.pi * progress,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4
+        ..strokeCap = StrokeCap.round
+        ..shader = SweepGradient(colors: [_red.withValues(alpha: 0.5), _redHi, color], transform: const GradientRotation(-math.pi / 2)).createShader(rect),
+    );
+    final a = spin * 2 * math.pi - math.pi / 2;
+    final o = c + Offset(math.cos(a) * (r + 1), math.sin(a) * (r + 1));
+    canvas.drawCircle(o, 4, Paint()..color = _redHi);
+    canvas.drawCircle(
+      o,
+      9,
+      Paint()
+        ..color = _redHi.withValues(alpha: 0.25)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _OrbitPainter o) => o.progress != progress || o.spin != spin || o.color != color;
 }
 
 class _CheckPainter extends CustomPainter {
@@ -4199,13 +4138,7 @@ class _CheckPainter extends CustomPainter {
 }
 
 class _Success extends StatelessWidget {
-  const _Success({
-    required this.payment,
-    required this.def,
-    required this.free,
-    required this.onReceipt,
-    required this.onDone,
-  });
+  const _Success({required this.payment, required this.def, required this.free, required this.onReceipt, required this.onDone});
 
   final AppPayment payment;
   final _PlanDef def;
@@ -4216,15 +4149,15 @@ class _Success extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 30, 28, 24),
+      padding: const EdgeInsets.fromLTRB(26, 30, 26, 24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           TweenAnimationBuilder<double>(
-            tween: Tween<double>(begin: 0, end: 1),
+            tween: Tween<double>(begin: skReduced(context) ? 1 : 0, end: 1),
             duration: const Duration(milliseconds: 1200),
             curve: Curves.easeInOutCubic,
-            builder: (_, t, __) => Container(
+            builder: (_, t, _) => Container(
               width: 96,
               height: 96,
               padding: const EdgeInsets.all(8),
@@ -4237,13 +4170,17 @@ class _Success extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 18),
-          _FadeSlide(
+          SkFadeSlide(
             delay: const Duration(milliseconds: 500),
             dy: 10,
-            child: Text("You're subscribed!", style: _pj(26, c: Colors.white, w: FontWeight.w700, ls: -0.6)),
+            child: Text(
+              "You're subscribed!",
+              textAlign: TextAlign.center,
+              style: _pj(26, c: Colors.white, w: FontWeight.w700, ls: -0.6),
+            ),
           ),
           const SizedBox(height: 6),
-          _FadeSlide(
+          SkFadeSlide(
             delay: const Duration(milliseconds: 600),
             dy: 10,
             child: Text(
@@ -4252,12 +4189,12 @@ class _Success extends StatelessWidget {
               style: _pj(13, c: Colors.white.withValues(alpha: 0.68)),
             ),
           ),
-          const SizedBox(height: 16),
-          _FadeSlide(
+          const SizedBox(height: 18),
+          SkFadeSlide(
             delay: const Duration(milliseconds: 700),
             dy: 10,
             child: Container(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
               decoration: BoxDecoration(
                 color: Colors.black.withValues(alpha: 0.42),
                 borderRadius: BorderRadius.circular(16),
@@ -4267,38 +4204,27 @@ class _Success extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Text('Invoice', style: _pj(12, c: Colors.white.withValues(alpha: 0.5))),
-                      const Spacer(),
-                      Text(payment.invoice, style: _mono(12, c: _gold)),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Text('Amount', style: _pj(12, c: Colors.white.withValues(alpha: 0.5))),
-                      const Spacer(),
-                      Text(Fmt.egp(payment.amount), style: _mono(12)),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Text('Status', style: _pj(12, c: Colors.white.withValues(alpha: 0.5))),
-                      const Spacer(),
-                      _Badge(
-                        label: free ? 'Paid' : 'Verifying',
-                        color: free ? _up : _cyan,
-                        icon: free ? LucideIcons.check : LucideIcons.clock,
+                      SkIconTile(icon: def.icon, color: def.color, size: 32),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '${def.name} plan',
+                          style: _pj(13.5, c: Colors.white, w: FontWeight.w700),
+                        ),
                       ),
+                      SkBadge(label: free ? 'Paid' : 'Verifying', color: free ? _up : _cyan, icon: free ? LucideIcons.check : LucideIcons.clock),
                     ],
                   ),
+                  const SkPerforation(notch: 16),
+                  SkKv(label: 'Invoice', value: payment.invoice, mono: true, valueColor: _gold),
+                  SkKv(label: 'Amount', value: Fmt.egp(payment.amount), mono: true),
                 ],
               ),
             ),
           ),
           if (!free) ...[
             const SizedBox(height: 12),
-            _FadeSlide(
+            SkFadeSlide(
               delay: const Duration(milliseconds: 800),
               dy: 10,
               child: Text(
@@ -4314,8 +4240,8 @@ class _Success extends StatelessWidget {
             runSpacing: 10,
             alignment: WrapAlignment.center,
             children: [
-              _ActionPill(label: 'Download receipt', icon: LucideIcons.download, height: 42, onTap: onReceipt),
-              _ActionPill(label: 'Done', icon: LucideIcons.check, primary: true, height: 42, onTap: onDone),
+              SkPill(label: 'Download receipt', icon: LucideIcons.download, height: 42, onTap: onReceipt),
+              SkPill(label: 'Done', icon: LucideIcons.check, primary: true, height: 42, onTap: onDone),
             ],
           ),
         ],
@@ -4333,26 +4259,22 @@ class _DialogShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final insets = MediaQuery.of(context).viewInsets;
+    final mq = MediaQuery.of(context);
+    final small = mq.size.width < 560;
     return AnimatedPadding(
       duration: _fast,
       curve: _ease,
-      padding: EdgeInsets.fromLTRB(16, 24, 16, 24 + insets.bottom),
+      padding: EdgeInsets.fromLTRB(small ? 10 : 16, small ? 14 : 24, small ? 10 : 16, (small ? 14 : 24) + mq.viewInsets.bottom),
       child: Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: maxWidth),
-          // showGeneralDialog rotasında Material yoktur: Text'lerde sarı çift alt çizgi,
-          // TextField'da "No Material widget found" (kırmızı ekran) hatası buradan çıkıyordu.
+          // showGeneralDialog routes have no Material ancestor: without this,
+          // Text shows the yellow underline and TextField throws.
           child: Material(
             type: MaterialType.transparency,
-            textStyle: GoogleFonts.plusJakartaSans(
-              color: Colors.white,
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-              decoration: TextDecoration.none,
-            ),
-            child: _Glass(
-              radius: 28,
+            textStyle: GoogleFonts.plusJakartaSans(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500, decoration: TextDecoration.none),
+            child: SkGlass(
+              radius: 20,
               tint: tint,
               blur: 32,
               dy: 18,
@@ -4361,19 +4283,6 @@ class _DialogShell extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _CloseX extends StatelessWidget {
-  const _CloseX();
-
-  @override
-  Widget build(BuildContext context) {
-    return _Tap(
-      radius: 12,
-      onTap: () => Navigator.of(context).pop(),
-      child: SizedBox(width: 34, height: 34, child: Icon(LucideIcons.x, size: 16, color: Colors.white.withValues(alpha: 0.65))),
     );
   }
 }
@@ -4391,33 +4300,11 @@ class _Tap extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(radius),
         hoverColor: Colors.white.withValues(alpha: 0.03),
+        focusColor: Colors.white.withValues(alpha: 0.06),
         splashColor: Colors.white.withValues(alpha: 0.06),
         highlightColor: Colors.transparent,
         onTap: onTap,
         child: child,
-      ),
-    );
-  }
-}
-
-class _Badge extends StatelessWidget {
-  const _Badge({required this.label, required this.color, required this.icon});
-  final String label;
-  final Color color;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(20)),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 10, color: color),
-          const SizedBox(width: 4),
-          Text(label, style: _pj(10.5, c: color, w: FontWeight.w600)),
-        ],
       ),
     );
   }
@@ -4429,12 +4316,18 @@ class _Label extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 7),
-    child: Text(text.toUpperCase(), style: _pj(9.5, c: Colors.white.withValues(alpha: 0.48), ls: 1, w: FontWeight.w600)),
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Text(
+      text.toUpperCase(),
+      style: _pj(9.5, c: Colors.white.withValues(alpha: 0.5), ls: 1.1, w: FontWeight.w700),
+    ),
   );
 }
 
-OutlineInputBorder _ob(Color c) => OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: BorderSide(color: c));
+OutlineInputBorder _ob(Color c, [double w = 1]) => OutlineInputBorder(
+  borderRadius: BorderRadius.circular(13),
+  borderSide: BorderSide(color: c, width: w),
+);
 
 class _Field extends StatelessWidget {
   const _Field({required this.controller, required this.hint, this.icon, this.caps = false, this.onChanged});
@@ -4460,10 +4353,10 @@ class _Field extends StatelessWidget {
         prefixIconConstraints: const BoxConstraints(minWidth: 42),
         filled: true,
         fillColor: Colors.black.withValues(alpha: 0.42),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         border: _ob(Colors.white.withValues(alpha: 0.09)),
         enabledBorder: _ob(Colors.white.withValues(alpha: 0.09)),
-        focusedBorder: _ob(_redHi.withValues(alpha: 0.65)),
+        focusedBorder: _ob(_redHi.withValues(alpha: 0.75), 1.4),
       ),
     );
   }
@@ -4492,13 +4385,23 @@ class _PickChip extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          child: Text(
-            label,
-            style: _pj(
-              11.5,
-              c: selected ? Colors.white : Colors.white.withValues(alpha: 0.68),
-              w: selected ? FontWeight.w600 : FontWeight.w400,
-            ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedSize(
+                duration: _fast,
+                child: selected
+                    ? Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 6),
+                        child: Icon(LucideIcons.check, size: 11, color: c),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+              Text(
+                label,
+                style: _pj(11.5, c: selected ? Colors.white : Colors.white.withValues(alpha: 0.68), w: selected ? FontWeight.w600 : FontWeight.w400),
+              ),
+            ],
           ),
         ),
       ),
@@ -4507,14 +4410,7 @@ class _PickChip extends StatelessWidget {
 }
 
 class _SwitchRow extends StatelessWidget {
-  const _SwitchRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.color,
-    required this.value,
-    required this.onChanged,
-  });
+  const _SwitchRow({required this.icon, required this.title, required this.subtitle, required this.color, required this.value, required this.onChanged});
 
   final IconData icon;
   final String title;
@@ -4525,152 +4421,66 @@ class _SwitchRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: _fast,
-      curve: _ease,
-      decoration: BoxDecoration(
-        color: value ? color.withValues(alpha: 0.12) : Colors.black.withValues(alpha: 0.38),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: value ? color.withValues(alpha: 0.35) : Colors.white.withValues(alpha: 0.08)),
-      ),
-      child: _Tap(
-        radius: 14,
-        onTap: () => onChanged(!value),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            children: [
-              Icon(icon, size: 15, color: value ? color : Colors.white.withValues(alpha: 0.5)),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: _pj(12.5, c: Colors.white, w: FontWeight.w600)),
-                    Text(subtitle, style: _pj(10.5, c: Colors.white.withValues(alpha: 0.5))),
-                  ],
-                ),
-              ),
-              AnimatedContainer(
-                duration: _med,
-                curve: _ease,
-                width: 48,
-                height: 27,
-                padding: const EdgeInsets.all(2.5),
-                decoration: BoxDecoration(
-                  color: value ? null : Colors.white.withValues(alpha: 0.14),
-                  gradient: value ? const LinearGradient(colors: [Color(0xFFC4153F), Color(0xFF8A0F2C)]) : null,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: AnimatedAlign(
-                  duration: _med,
-                  curve: Curves.easeOutBack,
-                  alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-                  child: Container(
-                    width: 22,
-                    height: 22,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
-                      boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.35), blurRadius: 4)],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Segmented extends StatelessWidget {
-  const _Segmented({
-    required this.items,
-    required this.labels,
-    required this.value,
-    required this.onChanged,
-    this.counts,
-    this.itemWidth = 108,
-  });
-
-  final List<String> items;
-  final Map<String, String> labels;
-  final String value;
-  final ValueChanged<String> onChanged;
-  final Map<String, int>? counts;
-  final double itemWidth;
-
-  @override
-  Widget build(BuildContext context) {
-    final idx = math.max(0, items.indexOf(value));
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Container(
-        padding: const EdgeInsets.all(3),
+    return Semantics(
+      toggled: value,
+      child: AnimatedContainer(
+        duration: _fast,
+        curve: _ease,
         decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.48),
-          borderRadius: BorderRadius.circular(13),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+          color: value ? color.withValues(alpha: 0.12) : Colors.black.withValues(alpha: 0.38),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: value ? color.withValues(alpha: 0.35) : Colors.white.withValues(alpha: 0.08)),
         ),
-        child: SizedBox(
-          width: itemWidth * items.length,
-          height: 34,
-          child: Stack(
-            children: [
-              AnimatedPositioned(
-                duration: _med,
-                curve: Curves.easeOutBack,
-                left: idx * itemWidth,
-                top: 0,
-                bottom: 0,
-                width: itemWidth,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(colors: [Color(0xFFC4153F), Color(0xFF8A0F2C)]),
-                    borderRadius: BorderRadius.circular(10),
+        child: _Tap(
+          radius: 14,
+          onTap: () => onChanged(!value),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            child: Row(
+              children: [
+                Icon(icon, size: 15, color: value ? color : Colors.white.withValues(alpha: 0.5)),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: _pj(12.5, c: Colors.white, w: FontWeight.w600),
+                      ),
+                      Text(subtitle, style: _pj(10.5, c: Colors.white.withValues(alpha: 0.5))),
+                    ],
                   ),
                 ),
-              ),
-              Row(
-                children: [
-                  for (final it in items)
-                    SizedBox(
-                      width: itemWidth,
-                      height: 34,
-                      child: _Tap(
-                        radius: 10,
-                        onTap: () => onChanged(it),
-                        child: Center(
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              AnimatedDefaultTextStyle(
-                                duration: _fast,
-                                style: _pj(
-                                  12,
-                                  c: it == value ? Colors.white : Colors.white.withValues(alpha: 0.58),
-                                  w: it == value ? FontWeight.w600 : FontWeight.w400,
-                                ),
-                                child: Text(labels[it] ?? it),
-                              ),
-                              if (counts != null && counts!.containsKey(it)) ...[
-                                const SizedBox(width: 6),
-                                AnimatedDefaultTextStyle(
-                                  duration: _fast,
-                                  style: _mono(9.5, c: it == value ? Colors.white : _gold),
-                                  child: Text('${counts![it]}'),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
+                const SizedBox(width: 10),
+                AnimatedContainer(
+                  duration: _med,
+                  curve: _ease,
+                  width: 48,
+                  height: 27,
+                  padding: const EdgeInsets.all(2.5),
+                  decoration: BoxDecoration(
+                    color: value ? null : Colors.white.withValues(alpha: 0.14),
+                    gradient: value ? const LinearGradient(colors: [Color(0xFFC4153F), Color(0xFF8A0F2C)]) : null,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: AnimatedAlign(
+                    duration: _med,
+                    curve: Curves.easeOutBack,
+                    alignment: value ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+                    child: Container(
+                      width: 22,
+                      height: 22,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.35), blurRadius: 4)],
                       ),
                     ),
-                ],
-              ),
-            ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -4684,11 +4494,20 @@ class _ErrorBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _Glass(
-      radius: 18,
+    return SkGlass(
+      radius: 16,
       tint: _down,
-      padding: const EdgeInsets.all(18),
-      child: Text('Could not load your subscription.\n$message', style: _pj(12, c: _down)),
+      padding: const EdgeInsets.all(20),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SkIconTile(icon: LucideIcons.wifiOff, color: _down, size: 40),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text('Could not load your subscription.\n$message', style: _pj(12.5, c: _down, h: 1.5)),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -4701,7 +4520,7 @@ class _Skeleton extends StatefulWidget {
 }
 
 class _SkeletonState extends State<_Skeleton> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true);
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat();
 
   @override
   void dispose() {
@@ -4709,13 +4528,17 @@ class _SkeletonState extends State<_Skeleton> with SingleTickerProviderStateMixi
     super.dispose();
   }
 
-  Widget _buildBox(double h, double o) {
+  Widget _buildBox(double h, double t) {
     return Container(
       height: h,
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.52 + o),
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+        gradient: LinearGradient(
+          begin: Alignment(-1.5 + 3 * t, 0),
+          end: Alignment(-0.5 + 3 * t, 0),
+          colors: [Colors.black.withValues(alpha: 0.45), Colors.white.withValues(alpha: 0.06), Colors.black.withValues(alpha: 0.45)],
+        ),
       ),
     );
   }
@@ -4724,22 +4547,40 @@ class _SkeletonState extends State<_Skeleton> with SingleTickerProviderStateMixi
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: _c,
-      builder: (_, __) {
-        final o = 0.04 * _c.value;
-        return Column(
-          children: [
-            _buildBox(260, o),
-            const SizedBox(height: 16),
-            Row(
+      builder: (_, _) {
+        final t = skReduced(context) ? 0.5 : _c.value;
+        return LayoutBuilder(
+          builder: (context, c) {
+            final wide = c.maxWidth >= 900;
+            return Column(
               children: [
-                Expanded(child: _buildBox(300, o)),
-                const SizedBox(width: 14),
-                Expanded(child: _buildBox(300, o)),
-                const SizedBox(width: 14),
-                Expanded(child: _buildBox(300, o)),
+                if (wide)
+                  Row(
+                    children: [
+                      Expanded(flex: 62, child: _buildBox(300, t)),
+                      const SizedBox(width: 16),
+                      Expanded(flex: 38, child: _buildBox(300, t)),
+                    ],
+                  )
+                else
+                  _buildBox(300, t),
+                const SizedBox(height: 40),
+                if (wide)
+                  Row(
+                    children: [
+                      SizedBox(
+                        width: 340,
+                        child: Column(children: [_buildBox(96, t), const SizedBox(height: 12), _buildBox(96, t), const SizedBox(height: 12), _buildBox(96, t)]),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(child: _buildBox(312, t)),
+                    ],
+                  )
+                else
+                  _buildBox(360, t),
               ],
-            ),
-          ],
+            );
+          },
         );
       },
     );

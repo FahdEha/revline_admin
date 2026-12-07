@@ -31,10 +31,26 @@ New, server-only paths: `platform/xpaySessions`, `platform/xpayOpenSessions`,
 
 Read by the console: `platform/billing/paymentsApiUrl` (the Worker URL).
 
+## Billing periods
+
+| Plan | Monthly (1 month) | Yearly (12 months) |
+|---|---|---|
+| Standard | `standard_monthly` | `standard_yearly` |
+| Premium | `premium_monthly` | `premium_yearly` |
+| Enterprise | `enterprise_monthly` | `enterprise_yearly` |
+
+Prices are always read from XPay by lookup key (cached 5 minutes). `POST /quote`
+and `POST /checkout` take an optional `period` (`monthly` default, or `yearly`).
+A verified yearly payment adds 12 calendar months (same plan still active → added
+to its current end; otherwise from the payment date), a monthly one adds 1 month.
+The catalog keeps `plans` (monthly) and adds `yearlyPlans`; the XPay method lists
+`yearly` in `periods` only while XPay has yearly prices.
+
 ## Coupon configuration
 
-`REVLINE500` (500 EGP off, once per merchant, all plans) is built in. Override any
-field without redeploying by writing `platform/coupons/REVLINE500`:
+Built in: `REVLINE500` (500 EGP off, once per merchant, all plans, monthly and yearly)
+and `REVLINE2000` (2000 EGP off, once per merchant, all plans, **yearly only**).
+Override any field without redeploying by writing `platform/coupons/<CODE>`:
 
 ```json
 {
@@ -45,13 +61,18 @@ field without redeploying by writing `platform/coupons/REVLINE500`:
   "maxRedemptions": 1000,
   "perMerchantLimit": 1,
   "plans": ["standard", "premium", "enterprise"],
+  "periods": ["monthly", "yearly"],
   "firstPaymentOnly": false,
   "minPayableEgp": 10
 }
 ```
 
-`startsAt`/`endsAt` are ms timestamps (0 = no limit), `maxRedemptions` 0 = unlimited.
-New coupons can be added the same way (`platform/coupons/<CODE>` with all fields).
+`startsAt`/`endsAt` are ms timestamps (0 = no limit), `maxRedemptions` 0 = unlimited,
+`periods` = billing periods the coupon applies to (`monthly`, `yearly`; missing = both).
+New coupons can be added the same way (`platform/coupons/<CODE>` with all fields) —
+no redeploy needed. The code is matched case-insensitively and must be A–Z, 0–9, `_` or `-`.
+The discount is applied by this Worker (the XPay session is created for the discounted
+amount); a coupon created only in the XPay dashboard is not read by REVLINE.
 A coupon is reserved when the checkout is created, released if that checkout
 expires/is cancelled/fails, and marked redeemed in the same atomic update that
 activates the subscription.
@@ -98,13 +119,14 @@ activates the subscription.
    `.read`/`.write` to clients, these child rules cannot take it back — restrict at
    the `platform` level in that case.
 
-`APP_URL`, `ALLOWED_ORIGINS`, `PLAN_LOOKUP_KEYS` and the publishable key are plain
+`APP_URL`, `ALLOWED_ORIGINS`, `PLAN_LOOKUP_KEYS`, `PLAN_LOOKUP_KEYS_YEARLY` and the publishable key are plain
 vars in `wrangler.toml`.
 
 ## Going live (when XPay activates the account)
 
-1. In live mode, make sure the three products have prices with the same lookup
-   keys: `standard_monthly`, `premium_monthly`, `enterprise_monthly`.
+1. In live mode, make sure the products have prices with the same six lookup
+   keys: `standard_monthly`, `premium_monthly`, `enterprise_monthly`,
+   `standard_yearly`, `premium_yearly`, `enterprise_yearly`.
 2. `npx wrangler secret put XPAY_SECRET_KEY` → the `sk_live_…` key.
 3. Set `XPAY_PUBLISHABLE_KEY` in `wrangler.toml` to the `pk_live_…` key.
 4. Create the live webhook endpoint (same URL and events) and put its `whsec_…`
