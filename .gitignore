@@ -53,3 +53,6 @@ backend/xpay_worker/node_modules/
 backend/xpay_worker/.wrangler/
 
 demo_video/edit/
+
+# 3D stage tooling (public website)
+/stage/node_modules/

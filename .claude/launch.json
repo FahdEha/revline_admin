@@ -4,8 +4,40 @@
     {
       "name": "revline-web-build",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "8765", "--directory", "build/web"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8765",
+        "--directory",
+        "build/web"
+      ],
       "port": 8765
+    },
+    {
+      "name": "revline-hosting",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "firebase",
+        "serve",
+        "--only",
+        "hosting:revline",
+        "--port",
+        "5055"
+      ],
+      "port": 5055
+    },
+    {
+      "name": "original-site",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8770",
+        "--directory",
+        "revline_introduction/build/web"
+      ],
+      "port": 8770
     }
   ]
 }

@@ -7,6 +7,55 @@ import 'model1.dart';
 
 const int kDayMs = 86400000;
 
+// ───────────────────────── Müşteri düzenleme / arşiv ─────────────────────────
+//
+// {dataRoot}/customerMeta/{uid}: merkezin müşteriyle ilgili KENDİ kayıtları. customers/{uid}/profile
+// müşterinin kendisine aittir ve bağlı olduğu tüm merkezlerce paylaşılır; panel onu değiştirmez.
+//   archived: {at, by, byId}           aktif listeden kaldırıldı
+//   edits/{alan}: {value, was}         bu merkezin düzeltmesi; müşteri alanı kendi uygulamasından
+//                                      sonradan değiştirirse (was artık tutmaz) müşterininki geçerlidir
+
+const List<String> kCustomerEditFields = ['name', 'phone', 'email', 'notes'];
+
+/// Ham kayıttaki alanın gösterilen değeri (AppCustomer.fromMap ile aynı öncelik).
+String customerFieldValue(Map<dynamic, dynamic> raw, String field, String mid) {
+  if (field == 'notes') {
+    final ms = raw['merchants'] is Map ? (raw['merchants'] as Map)[mid] : null;
+    return ((ms is Map ? ms['notes'] : null) ?? raw['notes'])?.toString() ?? '';
+  }
+  final profile = raw['profile'] is Map ? raw['profile'] as Map : raw;
+  return (profile[field] ?? raw[field])?.toString() ?? '';
+}
+
+/// Ham müşteri kaydına merkezin düzeltmelerini ve arşiv işaretini uygular (kaynağı değiştirmez).
+Map<dynamic, dynamic> applyCustomerMeta(Map<dynamic, dynamic> raw, dynamic meta, String mid) {
+  if (meta is! Map) return raw;
+  final out = Map<dynamic, dynamic>.of(raw);
+  final edits = meta['edits'];
+  if (edits is Map) {
+    for (final f in kCustomerEditFields) {
+      final e = edits[f];
+      if (e is! Map || customerFieldValue(raw, f, mid) != (e['was']?.toString() ?? '')) continue;
+      final v = e['value']?.toString() ?? '';
+      if (f == 'notes') {
+        final all = out['merchants'] is Map ? out['merchants'] as Map : null;
+        final ms = all?[mid];
+        if (all != null && ms is Map) {
+          out['merchants'] = {...all, mid: {...ms, 'notes': v}};
+        } else {
+          out['notes'] = v;
+        }
+      } else if (out['profile'] is Map) {
+        out['profile'] = {...out['profile'] as Map, f: v};
+      } else {
+        out[f] = v;
+      }
+    }
+  }
+  if (meta['archived'] is Map) out[kCustomerArchivedKey] = true;
+  return out;
+}
+
 // ───────────────────────── Zaman yardımcıları ─────────────────────────
 
 /// Saniye cinsinden yazılmış zaman damgalarını milisaniyeye çevirir (model1._normMs ile aynı kural).

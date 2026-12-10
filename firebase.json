@@ -14,7 +14,7 @@
   },
   "hosting": {
     "target": "revline",
-    "public": "hosting_bundle",
+    "public": "build/web",
     "ignore": [
       "firebase.json",
       "**/.*",
@@ -22,16 +22,67 @@
     ],
     "rewrites": [
       {
-        "source": "/console",
-        "destination": "/console/index.html"
-      },
-      {
-        "source": "/console/**",
-        "destination": "/console/index.html"
+        "source": "/console/flutter_service_worker.js",
+        "destination": "/flutter_service_worker.js"
       },
       {
         "source": "**",
         "destination": "/index.html"
+      }
+    ],
+    "redirects": [
+      {
+        "regex": "^/console/(main\\.dart\\.js|flutter_bootstrap\\.js|flutter\\.js|favicon\\.png|version\\.json)$",
+        "destination": "/:1",
+        "type": 302
+      },
+      {
+        "regex": "^/console/manifest\\.json$",
+        "destination": "/console_manifest.json",
+        "type": 302
+      },
+      {
+        "regex": "^/console/(assets|canvaskit|car|demo|icons|xpay)/(.+)$",
+        "destination": "/:1/:2",
+        "type": 302
+      }
+    ],
+    "headers": [
+      {
+        "source": "/",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      },
+      {
+        "source": "/console",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      },
+      {
+        "source": "/console/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      },
+      {
+        "source": "**/*.@(html|js|json|bin)",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
       }
     ]
   }

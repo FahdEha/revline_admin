@@ -74,6 +74,8 @@ flutter:
     - assets/images/admin_bg.png
     - assets/images/car_model.png
     - assets/images/car_logo.jpg
+    # Public website (lib/features/marketing)
+    - assets/img/
 
   fonts:
     # Display: Sora — geometric, engineered, expensive.
@@ -117,6 +119,17 @@ flutter:
           weight: 500
         - asset: assets/fonts/Roboto-Bold.ttf
           weight: 700
+    # Public website (lib/features/marketing): Geologica for English, Plex for Arabic.
+    - family: Geologica
+      fonts:
+        - asset: assets/fonts/Geologica.ttf
+    - family: PlexArabic
+      fonts:
+        - asset: assets/fonts/PlexArabic-400.ttf
+        - asset: assets/fonts/PlexArabic-500.ttf
+          weight: 500
+        - asset: assets/fonts/PlexArabic-600.ttf
+          weight: 600
 
 # lucide_icons 0.257.0 extends IconData, which is now a final class in Flutter.
 # Vendored a patched copy (plain IconData constants) until an upstream release

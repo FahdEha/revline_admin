@@ -2069,7 +2069,7 @@ class _VehicleDrawer extends ConsumerWidget {
     final v = _findVehicle(all, initial);
 
     final customers =
-        ref.watch(customersProvider).asData?.value ?? <AppCustomer>[];
+        ref.watch(allCustomersProvider).asData?.value ?? <AppCustomer>[];
     AppCustomer? owner;
     for (final c in customers) {
       if (c.id == v.ownerId) {

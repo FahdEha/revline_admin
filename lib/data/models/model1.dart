@@ -11,6 +11,9 @@ DateTime _pDate(dynamic v) {
 
 Map<dynamic, dynamic>? _pMap(dynamic v) => v is Map ? Map<dynamic, dynamic>.from(v) : null;
 
+/// Ham müşteri kaydına customerMeta'dan eklenen işaret (RTDB'de müşteri kaydına yazılmaz).
+const String kCustomerArchivedKey = '_archived';
+
 /// Araç kilometresi: panel 'mileage', müşteri uygulaması 'km' alanını yazar. Büyük olan döner.
 /// Bir müşteri kaydındaki (customers/{uid}) tüm cihaz token'ları, tekrarsız.
 ///   fcmToken                         eski tek cihaz alanı (son kullanılan cihaz)
@@ -144,6 +147,10 @@ class AppCustomer {
   /// (fatura, iş, araç geçmişi) korunur; panel yalnızca işaret gösterir.
   final bool accountDeleted;
 
+  /// Merkezin aktif listesinden kaldırılmış ({dataRoot}/customerMeta/{uid}/archived). Müşterinin
+  /// kendi hesabı, faturaları, işleri, randevuları ve sadakat kaydı aynen durur.
+  final bool archived;
+
   AppCustomer({
     required this.id,
     required this.name,
@@ -160,6 +167,7 @@ class AppCustomer {
     this.fcmTokens = const [],
     this.linked = false,
     this.accountDeleted = false,
+    this.archived = false,
   });
 
   bool get canPush => fcmTokens.isNotEmpty;
@@ -206,6 +214,7 @@ class AppCustomer {
       fcmTokens: tokens.toList(),
       linked: map['linked'] == true,
       accountDeleted: profile['accountDeleted'] == true,
+      archived: map[kCustomerArchivedKey] == true,
     );
   }
 }
@@ -1099,6 +1108,13 @@ class AppSupplierItem {
   /// Bu kalemden şimdiye kadar teslim alınan miktar (kısmi teslimat için).
   final int received;
 
+  /// Teslim alınan miktarın envantere işlenmiş kısmı. Kalanı ([awaitingStock]) envanterde ürünü
+  /// olmayan kalemdir ve tamamı eklenene kadar Inventory → Add product içinde kaynak olarak sunulur.
+  final int stocked;
+
+  /// Kayıtta `stocked` alanı yok (bu özellikten önce teslim alınmış); değer teslimatlardan türetildi.
+  final bool stockedDerived;
+
   const AppSupplierItem({
     this.productId = '',
     this.sku = '',
@@ -1106,7 +1122,11 @@ class AppSupplierItem {
     required this.qty,
     required this.unitPrice,
     this.received = 0,
+    this.stocked = 0,
+    this.stockedDerived = false,
   });
+
+  int get awaitingStock => received > stocked ? received - stocked : 0;
 
   double get total => qty * unitPrice;
   int get remaining => received >= qty ? 0 : qty - received;
@@ -1139,6 +1159,12 @@ class AppPoReceipt {
   final String note;
   final List<AppPoReceiptLine> lines;
 
+  /// Bu teslimatın gider kaydı (expenses/{expenseId}); eski teslimatlarda boş.
+  final String expenseId;
+
+  /// Tedarikçi ödemelerinden bu teslimata düşen ve gidere yazılmış tutar.
+  final double expensePaid;
+
   const AppPoReceipt({
     required this.id,
     required this.at,
@@ -1147,6 +1173,8 @@ class AppPoReceipt {
     required this.value,
     required this.note,
     required this.lines,
+    this.expenseId = '',
+    this.expensePaid = 0,
   });
 
   /// Bu teslimatın tedarikçi borcuna yazılan tutarı.
@@ -1172,6 +1200,8 @@ class AppPoReceipt {
       value: _pDouble(map['value']),
       note: map['note']?.toString() ?? '',
       lines: lines,
+      expenseId: map['expenseId']?.toString() ?? '',
+      expensePaid: _pDouble(map['expensePaid']),
     );
   }
 }
@@ -1255,24 +1285,6 @@ class AppSupplierOrder {
     // Eski kayıtlar: 'received' durumunda ama kalem bazlı alan yok → tamamı teslim alınmış say.
     final legacyDone = status == 'received' && !anyReceivedField;
 
-    final items = <AppSupplierItem>[];
-    for (final raw in rawItems) {
-      final m = _pMap(raw);
-      if (m == null) continue;
-      final q = _pInt(m['qty']);
-      final qty = q > 0 ? q : 1;
-      var got = legacyDone ? qty : _pInt(m['received']);
-      if (got < 0) got = 0;
-      if (got > qty) got = qty;
-      items.add(AppSupplierItem(
-        productId: m['productId']?.toString() ?? '',
-        sku: m['sku']?.toString() ?? '',
-        name: m['name']?.toString() ?? '',
-        qty: qty,
-        unitPrice: _pDouble(m['unitPrice']),
-        received: got,
-      ));
-    }
     final receipts = <AppPoReceipt>[];
     final rm = _pMap(map['receipts']);
     if (rm != null) {
@@ -1284,6 +1296,36 @@ class AppSupplierOrder {
         } catch (_) {}
       });
       receipts.sort((a, b) => b.at.compareTo(a.at));
+    }
+
+    final items = <AppSupplierItem>[];
+    for (var idx = 0; idx < rawItems.length; idx++) {
+      final m = _pMap(rawItems[idx]);
+      if (m == null) continue;
+      final q = _pInt(m['qty']);
+      final qty = q > 0 ? q : 1;
+      var got = legacyDone ? qty : _pInt(m['received']);
+      if (got < 0) got = 0;
+      if (got > qty) got = qty;
+      final derived = !m.containsKey('stocked');
+      var inStock = derived ? got : _pInt(m['stocked']);
+      if (derived) {
+        for (final r in receipts) {
+          for (final l in r.lines) {
+            if (l.index == idx && !l.stocked) inStock -= l.qty;
+          }
+        }
+      }
+      items.add(AppSupplierItem(
+        productId: m['productId']?.toString() ?? '',
+        sku: m['sku']?.toString() ?? '',
+        name: m['name']?.toString() ?? '',
+        qty: qty,
+        unitPrice: _pDouble(m['unitPrice']),
+        received: got,
+        stocked: inStock < 0 ? 0 : inStock,
+        stockedDerived: derived,
+      ));
     }
     final sum = items.fold<double>(0, (s, i) => s + i.total);
     return AppSupplierOrder(
@@ -1392,6 +1434,28 @@ class AppSupplier {
   double get outstanding {
     final v = billedTotal - paidTotal;
     return v < 0 ? 0 : v;
+  }
+
+  /// Ödemelerin gider kaydı olan teslimatlara dağılımı (receipt id → ödenen): önce açılış bakiyesi
+  /// ve gider kaydı olmayan eski borç, sonra teslimatlar eskiden yeniye kapanır. Kuruş hesabı.
+  Map<String, double> get expenseAllocation {
+    final linked = [
+      for (final o in orders)
+        for (final r in o.receipts)
+          if (r.expenseId.isNotEmpty) r,
+    ]..sort((a, b) => a.at != b.at ? a.at.compareTo(b.at) : a.id.compareTo(b.id));
+    int cents(double v) => (v * 100).round();
+    final linkedTotal = linked.fold<int>(0, (s, r) => s + cents(r.billed));
+    final older = cents(billedTotal) - linkedTotal;
+    var pool = cents(paidTotal) - (older > 0 ? older : 0);
+    final out = <String, double>{};
+    for (final r in linked) {
+      final due = cents(r.billed);
+      final paid = pool <= 0 ? 0 : (pool < due ? pool : due);
+      pool -= paid;
+      out[r.id] = paid / 100;
+    }
+    return out;
   }
 
   int get openOrders => orders.where((o) => o.isOpen).length;
@@ -1702,6 +1766,21 @@ class AppOpenPoLine {
   const AppOpenPoLine({required this.supplier, required this.order, required this.index, required this.item});
 }
 
+/// Teslim alınmış ama henüz envantere eklenmemiş sipariş kalemi (Inventory → Add product kaynağı).
+class AppReceivedLine {
+  final AppSupplier supplier;
+  final AppSupplierOrder order;
+  final int index;
+  final AppSupplierItem item;
+
+  /// Kalem artık envanterdeki bir ürüne karşılık geliyorsa o ürün (stok ona eklenir).
+  final AppProduct? match;
+  const AppReceivedLine({required this.supplier, required this.order, required this.index, required this.item, this.match});
+
+  int get qty => item.awaitingStock;
+  String get key => '${supplier.id}/${order.id}/$index';
+}
+
 /// Satın alma siparişleri ↔ envanter bağlantısı (yoldaki miktar, ürün eşleştirme).
 class StockPlanner {
   /// Kalemi envanterdeki ürüne bağlar: önce productId; eski kayıtlarda yalnızca ADI TEK ürünle eşleşirse.
@@ -1738,6 +1817,25 @@ class StockPlanner {
             if (matchProduct(it, products)?.id != productId) continue;
           }
           out.add(AppOpenPoLine(supplier: s, order: o, index: idx, item: it));
+        }
+      }
+    }
+    return out;
+  }
+
+  /// Teslim alınıp envantere eklenmeyi bekleyen kalemler (kısmi teslim / iptal edilmiş siparişler
+  /// dahil: yalnızca gerçekten gelen miktar). Eski kayıtlarda ürünü zaten olan kalemler atlanır;
+  /// o dönemde stok elle güncelleniyordu.
+  static List<AppReceivedLine> receivedLines(List<AppSupplier> suppliers, List<AppProduct> products) {
+    final out = <AppReceivedLine>[];
+    for (final s in suppliers) {
+      for (final o in s.orders) {
+        for (var idx = 0; idx < o.items.length; idx++) {
+          final it = o.items[idx];
+          if (it.awaitingStock <= 0) continue;
+          final p = matchProduct(it, products);
+          if (it.stockedDerived && p != null) continue;
+          out.add(AppReceivedLine(supplier: s, order: o, index: idx, item: it, match: p));
         }
       }
     }
@@ -2444,6 +2542,9 @@ class AppLoyaltyMember {
   /// Şube kaydı müşteri uygulamasından bağlanmışsa true (sadakat customers/{uid}/merchants/{mid} altında).
   final bool linked;
 
+  /// Merkezin aktif müşteri listesinden kaldırılmış (bkz. AppCustomer.archived).
+  final bool archived;
+
   /// L-08: veritabanında KAYITLI kademe ([tier] ise etkin kademedir: kayıtlı ile harcamaya göre
   /// hesaplananın yükseği, elle sabitlenmişse kayıtlı).
   final String storedTier;
@@ -2461,6 +2562,7 @@ class AppLoyaltyMember {
     required this.lastVisit,
     required this.claims,
     this.linked = false,
+    this.archived = false,
     String? storedTier,
   }) : storedTier = storedTier ?? tier;
 
@@ -2515,6 +2617,7 @@ class AppLoyaltyMember {
       lastVisit: _pDate(ms['lastVisit'] ?? map['lastVisit']),
       claims: claims,
       linked: map['linked'] == true,
+      archived: map[kCustomerArchivedKey] == true,
       storedTier: AppLoyaltyConfig.normalizeTier(ms['tier'] ?? map['tier']),
     );
   }

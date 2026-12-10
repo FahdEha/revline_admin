@@ -6,6 +6,10 @@ import '../../data/models/finance_models.dart';
 import '../../providers/finance_providers.dart';
 import '../../providers/provider1.dart' as branch_scope;
 import '../staff/staff_sign_in_overlay.dart';
+import '../scanner/barcode_scanner.dart';
+import '../scanner/product_action_wizard.dart' show handleScannedBarcode, ScanContext;
+import '../scanner/scanner_links.dart';
+import '../inventory/inventory_page.dart' show showAddProduct, showInventoryStockDialog, showInventoryProductDetail;
 
 import '../../core/theme/app_colors.dart';
 import '../../providers/providers.dart';
@@ -59,6 +63,11 @@ class AppShell extends ConsumerWidget {
     }
     if (staffMode && !resolving && !scope.locked) _enforceBranch(ref, scope);
 
+    // Global barkod okuyucu: yalnızca sayfa erişilebilirken (kilit / giriş / komut paleti yokken).
+    // Sihirbaz, Inventory'nin MEVCUT diyaloglarını bu bağlantılar üzerinden açar.
+    ScannerLinks.install(addProduct: showAddProduct, stockDialog: showInventoryStockDialog, productDetail: showInventoryProductDetail);
+    final scanReady = !resolving && !signInOpen && !paletteOpen && !(blocked && gate.isLocked) && scope.canRoute(location);
+
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () => ref.read(shellProvider.notifier).togglePalette(),
@@ -67,7 +76,11 @@ class AppShell extends ConsumerWidget {
       },
       child: Focus(
         autofocus: true,
-        child: Scaffold(
+        child: BarcodeScannerHost(
+          child: BarcodeScanScope(
+            enabled: scanReady,
+            onScan: (code) => handleScannedBarcode(context, ref, code, ScanContext.fromLocation(location)),
+            child: Scaffold(
           backgroundColor: AppColors.voidBlack,
           body: Stack(
             children: [
@@ -114,6 +127,8 @@ class AppShell extends ConsumerWidget {
               if (paletteOpen && !forcedSignIn) const CommandPalette(),
               if (signInOpen && !resolving) Positioned.fill(child: StaffSignInOverlay(forced: forcedSignIn, location: location)),
             ],
+          ),
+        ),
           ),
         ),
       ),

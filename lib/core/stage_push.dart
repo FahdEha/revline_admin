@@ -46,7 +46,7 @@ class StagePush {
     final subs = <ProviderSubscription<Object?>>[];
     try {
       subs.add(c.listen(pushConfigProvider, (_, __) {}));
-      subs.add(c.listen(customersProvider, (_, __) {}));
+      subs.add(c.listen(allCustomersProvider, (_, __) {}));
       subs.add(c.listen(shellInfoProvider, (_, __) {}));
     } catch (_) {}
 
@@ -56,7 +56,7 @@ class StagePush {
       if (uid.isEmpty) {
         try {
           final List<AppCustomer>? found =
-              c.read(customersProvider).asData?.value ?? await c.read(customersProvider.future);
+              c.read(allCustomersProvider).asData?.value ?? await c.read(allCustomersProvider.future);
           final list = found ?? const <AppCustomer>[];
           // Yalnızca TEK ve tam eşleşme: son 10 hane (0 / +20 önekinden bağımsız) aynı olmalı.
           // Eskiden 7 haneli son-ek eşleşmesi + ilk bulunan müşteri kullanılıyordu; bu, aracın
@@ -134,7 +134,7 @@ class StagePush {
         } catch (_) {}
         if (tokens.isEmpty && !recordRead) {
           try {
-            final list = c.read(customersProvider).asData?.value ?? const <AppCustomer>[];
+            final list = c.read(allCustomersProvider).asData?.value ?? const <AppCustomer>[];
             for (final x in list) {
               if (x.id == uid) tokens.addAll(x.fcmTokens);
             }

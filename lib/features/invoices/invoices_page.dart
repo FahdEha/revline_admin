@@ -3384,7 +3384,7 @@ class _StudioState extends ConsumerState<_InvoiceStudio> {
       job: j,
       settings: _settings,
       merchant: _merchant,
-      customers: ref.read(customersProvider).asData?.value ?? const <AppCustomer>[],
+      customers: ref.read(allCustomersProvider).asData?.value ?? const <AppCustomer>[],
       products: ref.read(inventoryProvider).asData?.value ?? const <AppProduct>[],
     );
     setState(() {
@@ -3414,7 +3414,7 @@ class _StudioState extends ConsumerState<_InvoiceStudio> {
   }
 
   void _applyAppt(AppAppointment a) {
-    final customers = ref.read(customersProvider).asData?.value ?? const <AppCustomer>[];
+    final customers = ref.read(allCustomersProvider).asData?.value ?? const <AppCustomer>[];
     AppCustomer? cu;
     for (final x in customers) {
       if (x.id == a.customerId) cu = x;

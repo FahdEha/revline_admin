@@ -243,7 +243,7 @@ Future<InvoiceCreated> createInvoiceFromJob(WidgetRef ref, AppJobOrder job, {req
     job: job,
     settings: settings,
     merchant: ref.read(merchantProvider).asData?.value,
-    customers: ref.read(customersProvider).asData?.value ?? const <AppCustomer>[],
+    customers: ref.read(allCustomersProvider).asData?.value ?? const <AppCustomer>[],
     products: ref.read(inventoryProvider).asData?.value ?? const <AppProduct>[],
   );
   var mx = 0;
@@ -519,7 +519,7 @@ class _DeliveryWizardState extends ConsumerState<_DeliveryWizard> {
     final invoices = ref.watch(invoicesProvider).asData?.value ?? const <AppInvoice>[];
     final settings = ref.watch(invoiceSettingsProvider).asData?.value ?? const AppInvoiceSettings();
     final merchant = ref.watch(merchantProvider).asData?.value;
-    final customers = ref.watch(customersProvider).asData?.value ?? const <AppCustomer>[];
+    final customers = ref.watch(allCustomersProvider).asData?.value ?? const <AppCustomer>[];
     final products = ref.watch(inventoryProvider).asData?.value ?? const <AppProduct>[];
     final existing = invoiceForJob(invoices, job.id);
     final plan = buildJobInvoicePlan(job: job, settings: settings, merchant: merchant, customers: customers, products: products);

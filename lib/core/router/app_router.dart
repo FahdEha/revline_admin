@@ -67,6 +67,8 @@ CustomTransitionPage<T> premiumPage<T>({
 }
 
 final routerProvider = Provider<GoRouter>((ref) {
+  XPayReturn.capture();
+
   final refresh = ValueNotifier<int>(0);
   ref.onDispose(refresh.dispose);
 

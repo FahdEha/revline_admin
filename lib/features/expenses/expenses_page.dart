@@ -48,6 +48,7 @@ IconData expenseCategoryIcon(String key) => switch (key) {
       'taxes' => LucideIcons.landmark,
       'bank_fees' => LucideIcons.creditCard,
       'suppliers' => LucideIcons.truck,
+      ExpenseCategories.stockPurchases => LucideIcons.package,
       _ => LucideIcons.receipt,
     };
 
@@ -549,6 +550,7 @@ class _ExpenseRow extends StatelessWidget {
           Row(children: [
             Flexible(child: Text(e.title.isEmpty ? cat.label : e.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: rvPj(13.5, c: e.isVoid ? Colors.white54 : Colors.white, w: FontWeight.w600))),
             if (e.isStaffLinked) ...[const SizedBox(width: 8), const RvBadge(label: 'Payroll', color: RvC.sky, icon: LucideIcons.link)],
+            if (e.isOrderLinked) ...[const SizedBox(width: 8), const RvBadge(label: 'Supplier order', color: RvC.sky, icon: LucideIcons.link)],
             if (!e.approved && !e.isVoid) ...[const SizedBox(width: 8), const RvBadge(label: 'Pending approval', color: RvC.gold, icon: LucideIcons.shieldQuestion)],
           ]),
           const SizedBox(height: 3),
@@ -670,6 +672,15 @@ class _ExpenseDrawer extends ConsumerWidget {
                   text: tr('This expense was created from a staff compensation record. Edit or reverse it from the Staff page so both records stay in sync.'),
                 ),
               ),
+            if (x.isOrderLinked)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: RvMiniNote(
+                  icon: LucideIcons.link,
+                  color: RvC.sky,
+                  text: tr('This expense was recorded when a supplier order was received. Payments are recorded on the supplier and update it automatically.'),
+                ),
+              ),
             if (x.isVoid)
               const Padding(
                 padding: EdgeInsets.only(bottom: 14),
@@ -726,7 +737,19 @@ class _ExpenseDrawer extends ConsumerWidget {
                     ),
                   ])
                 : Wrap(spacing: 8, runSpacing: 8, children: [
-                    if (x.outstanding > 0 && scope.can(Perms.expensesEdit))
+                    if (x.isOrderLinked)
+                      RvBtn(
+                        label: 'Open suppliers',
+                        icon: LucideIcons.truck,
+                        color: RvC.sky,
+                        onTap: scope.can(Perms.suppliersView)
+                            ? () {
+                                Navigator.of(context).pop();
+                                GoRouter.of(host).go('/app/suppliers');
+                              }
+                            : null,
+                      ),
+                    if (!x.isOrderLinked && x.outstanding > 0 && scope.can(Perms.expensesEdit))
                       RvBtn(
                         label: 'Record payment',
                         icon: LucideIcons.checkCircle2,
@@ -736,9 +759,9 @@ class _ExpenseDrawer extends ConsumerWidget {
                       ),
                     if (!x.approved && scope.can(Perms.expensesApprove))
                       RvBtn(label: 'Approve', icon: LucideIcons.shieldCheck, color: RvC.gold, onTap: () => run(() => actions.approve(x), 'Expense approved')),
-                    if (scope.can(Perms.expensesEdit))
+                    if (!x.isOrderLinked && scope.can(Perms.expensesEdit))
                       RvBtn(label: 'Edit', icon: LucideIcons.pencil, color: AppColors.textSecondary, onTap: () => showExpenseEditor(context, edit: x)),
-                    if (scope.can(Perms.expensesDelete))
+                    if (!x.isOrderLinked && scope.can(Perms.expensesDelete))
                       RvBtn(
                         label: 'Delete',
                         icon: LucideIcons.trash2,
@@ -957,7 +980,11 @@ class _ExpenseEditorState extends ConsumerState<_ExpenseEditor> {
   Widget build(BuildContext context) {
     final suppliers = ref.watch(suppliersProvider).asData?.value ?? const [];
     final staff = ref.watch(staffListProvider).asData?.value ?? const <AppStaff>[];
-    final manualCats = ExpenseCategories.all.where((c) => !c.staff || c.key == _category).toList();
+    final manualCats = [
+      ...ExpenseCategories.manualChoices.where((c) => !c.staff || c.key == _category),
+      // Siparişsiz alımın otomatik gideri düzenlenirken kendi kategorisi listede kalır.
+      if (_category == ExpenseCategories.stockPurchases) ExpenseCategories.of(_category),
+    ];
 
     Widget twoCol(Widget a, Widget b) => LayoutBuilder(builder: (context, c) {
           if (c.maxWidth < 520) return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [a, const SizedBox(height: 14), b]);

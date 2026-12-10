@@ -15,14 +15,17 @@ import 'package:lucide_icons/lucide_icons.dart';
 import '../../core/file_download.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils.dart';
+import '../../data/models/admin_calcs.dart' show phoneMatchKey;
 import '../../data/models/model1.dart';
 import '../../providers/provider1.dart';
 import '../../providers/access_guard.dart';
+import '../../providers/finance_providers.dart' show accessScopeProvider;
 import '../../data/models/finance_models.dart' show Perms;
 import '../../shared/widgets/glow_badge.dart';
 import '../../shared/widgets/kit.dart';
 import '../../shared/widgets/premium_button.dart';
 import '../../shared/widgets/premium_card.dart';
+import '../../shared/widgets/rv_kit.dart' show RvBtn, RvC, RvDialogShell, RvField, RvLabel, RvMiniNote, RvSheetHeader, rvConfirm, showRvSheet;
 import '../../shared/widgets/toast.dart';
 import '../../core/i18n/i18n.dart';
 
@@ -35,6 +38,7 @@ class CustomersPage extends ConsumerStatefulWidget {
 
 class _CustomersPageState extends ConsumerState<CustomersPage> {
   bool _grid = true;
+  bool _archived = false;
   String _query = '';
   String _tier = 'All';
   bool _exportHovered = false;
@@ -48,8 +52,9 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
   Widget build(BuildContext context) {
     final customersAsync = ref.watch(customersProvider);
     final allCustomers = customersAsync.asData?.value ?? [];
+    final archived = (ref.watch(allCustomersProvider).asData?.value ?? const <AppCustomer>[]).where((c) => c.archived).toList();
 
-    final filtered = allCustomers.where((c) {
+    final filtered = (_archived ? archived : allCustomers).where((c) {
       final q = _query.trim().toLowerCase();
       final matches = q.isEmpty ||
           c.name.toLowerCase().contains(q) ||
@@ -127,7 +132,7 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                         trendPoints: trendPoints,
                       ),
                       const SizedBox(height: 16),
-                      _buildFilterBar(),
+                      _buildFilterBar(archived.length),
                       const SizedBox(height: 18),
                       if (customersAsync.isLoading && allCustomers.isEmpty)
                         const Padding(
@@ -478,7 +483,7 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
     );
   }
 
-  Widget _buildFilterBar() {
+  Widget _buildFilterBar(int archivedCount) {
     const tiers = ['All', 'Platinum', 'Gold', 'Silver', 'Bronze'];
 
     return Theme(
@@ -569,6 +574,13 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
               ),
             ),
           ),
+          // Aktif listeden kaldırılan müşteriler
+          if (archivedCount > 0 || _archived)
+            _PillAction(
+              icon: _archived ? LucideIcons.users : LucideIcons.archive,
+              label: _archived ? 'Show active customers' : 'Removed ($archivedCount)',
+              onTap: () => setState(() => _archived = !_archived),
+            ),
           // Grid / List segmented switch
           ClipRRect(
             borderRadius: BorderRadius.circular(13),
@@ -843,7 +855,7 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
               ),
               const SizedBox(height: 5),
               Text(
-                _query.isNotEmpty || _tier != 'All'
+                _query.isNotEmpty || _tier != 'All' || _archived
                     ? 'No matching customer records found for your filter.'
                     : 'Click "Add Customer" to add your first customer to Revline.',
                 textAlign: TextAlign.center,
@@ -1785,7 +1797,7 @@ Future<void> showCustomerDrawer(BuildContext context, AppCustomer customer) {
           alignment: AlignmentDirectional.centerEnd,
           child: FractionalTranslation(
             translation: Offset(1 - curved.value, 0),
-            child: _CustomerDrawer(customer: customer),
+            child: _CustomerDrawer(initial: customer),
           ),
         ),
       );
@@ -1878,9 +1890,10 @@ class _ActivityItem {
 }
 
 class _CustomerDrawer extends ConsumerWidget {
-  const _CustomerDrawer({required this.customer});
+  const _CustomerDrawer({required this.initial});
 
-  final AppCustomer customer;
+  /// Açılış anındaki kayıt; içerik canlı listeden güncellenir.
+  final AppCustomer initial;
 
   static const _bg = Color(0xFF0C1016);
 
@@ -1906,8 +1919,42 @@ class _CustomerDrawer extends ConsumerWidget {
     Toast.show(context, title: 'Copied', message: '$label copied to clipboard.');
   }
 
+  Future<void> _remove(BuildContext context, WidgetRef ref, AppCustomer customer) async {
+    final ok = await rvConfirm(
+      context,
+      title: 'Remove this customer?',
+      message: '${customer.name} will leave your active customer list and can no longer be picked for new work. '
+          'Invoices, job orders, appointments, vehicles and loyalty history are kept, and you can restore the customer at any time.',
+      confirmLabel: 'Remove customer',
+      icon: LucideIcons.archive,
+    );
+    if (!ok || !context.mounted) return;
+    try {
+      await ref.read(customerActionsProvider).archive(customer);
+      if (!context.mounted) return;
+      Toast.show(context, title: 'Customer removed', message: '${customer.name} is now under Removed.', tone: StatusTone.positive);
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (context.mounted) Toast.show(context, title: 'Action failed', message: '$e', tone: StatusTone.danger);
+    }
+  }
+
+  Future<void> _restore(BuildContext context, WidgetRef ref, AppCustomer customer) async {
+    try {
+      await ref.read(customerActionsProvider).restore(customer.id);
+      if (context.mounted) Toast.show(context, title: 'Customer restored', message: '${customer.name} is back in your active list.', tone: StatusTone.positive);
+    } catch (e) {
+      if (context.mounted) Toast.show(context, title: 'Action failed', message: '$e', tone: StatusTone.danger);
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final customer = (ref.watch(allCustomersProvider).asData?.value ?? const <AppCustomer>[])
+        .firstWhere((c) => c.id == initial.id, orElse: () => initial);
+    final scope = ref.watch(accessScopeProvider);
+    final canEdit = scope.can(Perms.customersEdit);
+    final canRemove = scope.can(Perms.customersDelete);
     final vehicles = (ref.watch(vehiclesProvider).asData?.value ?? [])
         .where((v) => v.ownerId == customer.id)
         .toList();
@@ -2060,6 +2107,10 @@ class _CustomerDrawer extends ConsumerWidget {
                                     const SizedBox(width: 8),
                                     const GlowBadge(label: 'Deleted account', tone: StatusTone.danger, dense: true),
                                   ],
+                                  if (customer.archived) ...[
+                                    const SizedBox(width: 8),
+                                    const GlowBadge(label: 'Removed', tone: StatusTone.warning, dense: true),
+                                  ],
                                   const SizedBox(width: 10),
                                   Flexible(
                                     child: Text(
@@ -2096,6 +2147,25 @@ class _CustomerDrawer extends ConsumerWidget {
                         ),
                       ],
                     ),
+                    if (canEdit || canRemove) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        children: [
+                          if (canEdit)
+                            _PillAction(
+                              icon: LucideIcons.pencil,
+                              label: 'Edit customer',
+                              onTap: () => showRvSheet<void>(context, (_) => _EditCustomerDialog(customer: customer)),
+                            ),
+                          if (canRemove)
+                            customer.archived
+                                ? _PillAction(icon: LucideIcons.archiveRestore, label: 'Restore customer', onTap: () => _restore(context, ref, customer))
+                                : _PillAction(icon: LucideIcons.archive, label: 'Remove customer', onTap: () => _remove(context, ref, customer)),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -2728,6 +2798,91 @@ class _InfoRow extends StatelessWidget {
   }
 }
 
+/// Müşteri bilgisi düzenleme. Değişiklik yalnızca bu merkezin kayıtlarına yazılır; müşterinin kendi
+/// uygulama hesabı (giriş numarası dahil) değişmez.
+class _EditCustomerDialog extends ConsumerStatefulWidget {
+  const _EditCustomerDialog({required this.customer});
+  final AppCustomer customer;
+
+  @override
+  ConsumerState<_EditCustomerDialog> createState() => _EditCustomerDialogState();
+}
+
+class _EditCustomerDialogState extends ConsumerState<_EditCustomerDialog> {
+  late final _name = TextEditingController(text: widget.customer.name);
+  late final _phone = TextEditingController(text: widget.customer.phone);
+  late final _email = TextEditingController(text: widget.customer.email);
+  late final _notes = TextEditingController(text: widget.customer.notes);
+  Map<String, String> _errors = const {};
+
+  @override
+  void dispose() {
+    for (final c in [_name, _phone, _email, _notes]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final email = _email.text.trim();
+    final key = phoneMatchKey(_phone.text);
+    final errors = <String, String>{
+      if (_name.text.trim().isEmpty) 'name': 'Enter the customer name.',
+      if (RegExp(r'\d').allMatches(_phone.text).length < 7) 'phone': 'Enter a valid phone number.',
+      if (email.isNotEmpty && !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) 'email': 'Enter a valid email address.',
+    };
+    if (key.isNotEmpty && key != phoneMatchKey(widget.customer.phone)) {
+      for (final c in ref.read(allCustomersProvider).asData?.value ?? const <AppCustomer>[]) {
+        if (c.id != widget.customer.id && phoneMatchKey(c.phone) == key) errors['phone'] = 'This number already belongs to ${c.name}.';
+      }
+    }
+    setState(() => _errors = errors);
+    if (errors.isNotEmpty) return;
+    try {
+      await ref.read(customerActionsProvider).edit(widget.customer, name: _name.text, phone: _phone.text, email: email, notes: _notes.text);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      Toast.show(context, title: 'Customer updated', message: _name.text.trim(), tone: StatusTone.positive);
+    } catch (e) {
+      if (mounted) Toast.show(context, title: 'Could not save', message: '$e', tone: StatusTone.danger);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RvDialogShell(
+      maxWidth: 460,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const RvSheetHeader(icon: LucideIcons.pencil, title: 'Edit customer'),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(22, 10, 22, 22),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const RvLabel('Full name', required: true),
+            RvField(controller: _name, hint: 'Full name', icon: LucideIcons.user, error: _errors['name']),
+            const SizedBox(height: 14),
+            const RvLabel('Phone number', required: true),
+            RvField(controller: _phone, hint: '+201000000000', icon: LucideIcons.phone, keyboard: TextInputType.phone, error: _errors['phone']),
+            const SizedBox(height: 14),
+            const RvLabel('Email address'),
+            RvField(controller: _email, hint: 'name@example.com', icon: LucideIcons.mail, keyboard: TextInputType.emailAddress, error: _errors['email']),
+            const SizedBox(height: 14),
+            const RvLabel('Notes'),
+            RvField(controller: _notes, hint: 'Visible to your center only', maxLines: 3),
+            const SizedBox(height: 14),
+            const RvMiniNote(icon: LucideIcons.info, text: "Changes apply to your center's records. The customer's own app profile and sign-in number stay the same."),
+            const SizedBox(height: 18),
+            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+              RvBtn(label: 'Cancel', color: AppColors.textSecondary, onTap: () => Navigator.of(context).pop()),
+              const SizedBox(width: 10),
+              RvBtn(label: 'Save changes', icon: LucideIcons.check, color: RvC.up, filled: true, onTap: _save),
+            ]),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
 class _PillAction extends StatelessWidget {
   const _PillAction({
     required this.icon,
@@ -3093,6 +3248,8 @@ class _AddCustomerWizardDialogState extends State<_AddCustomerWizardDialog> {
 
       // C-01: merkezin üye indeksi (müşteri listesi bu indeksten okunur).
       await addToMemberIndex(mid, customerId);
+      // Daha önce listeden kaldırılmışsa yeniden ekleme onu aktif listeye döndürür.
+      await widget.ref.read(customerActionsProvider).reactivateOnAdd(customerId);
 
       // M-03: Aynı plakalı araç zaten kayıtlıysa ikinci kopya oluşturulmaz.
       String normPlate(String v) => v.toUpperCase().replaceAll(RegExp(r'[\s\-_.·]'), '');

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/models/dashboard_models.dart';
 import '../data/models/admin_calcs.dart' show mainRootBookingInBranchView;
+import '../data/models/model1.dart' as model show kCustomerArchivedKey;
 import 'provider1.dart' as branch_scope;
 
 /* ==========================================================================
@@ -108,6 +109,7 @@ StreamProvider<List<DashboardCustomer>>((ref) {
     return branch_scope.branchCustomersStream(ref).map<List<DashboardCustomer>>((root) {
       final out = <DashboardCustomer>[];
       root.forEach((uid, c) {
+        if (c[model.kCustomerArchivedKey] == true) return;
         out.add(DashboardCustomer.fromMap(Map<String, dynamic>.from(c.map((k, v) => MapEntry(k.toString(), v))), uid));
       });
       return out;
@@ -117,6 +119,7 @@ StreamProvider<List<DashboardCustomer>>((ref) {
   return branch_scope.mainMembersStream(ref).map<List<DashboardCustomer>>((root) {
     final out = <DashboardCustomer>[];
     root.forEach((uid, c) {
+      if (c[model.kCustomerArchivedKey] == true) return;
       out.add(DashboardCustomer.fromMap(Map<String, dynamic>.from(c.map((k, v) => MapEntry(k.toString(), v))), uid));
     });
     return out;

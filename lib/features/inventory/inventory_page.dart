@@ -19,8 +19,11 @@ import '../../providers/provider1.dart';
 import '../../shared/widgets/glow_badge.dart';
 import '../../shared/widgets/kit.dart';
 import '../../shared/widgets/premium_button.dart';
+import '../../shared/widgets/rv_kit.dart' show rvConfirm;
 import '../../shared/widgets/toast.dart';
 import '../shell/app_shell.dart';
+import '../scanner/barcode_scanner.dart';
+import '../scanner/product_action_wizard.dart' show showScannerSettings, ScanContext;
 import '../../core/i18n/i18n.dart';
 
 // ───────────────────────── Tokens & Palette ─────────────────────────
@@ -81,6 +84,9 @@ String _num(double v) {
   s = s.replaceFirst(RegExp(r'\.$'), '');
   return s;
 }
+
+/// Eylem hatasının kullanıcıya gösterilen metni ("Bad state: " öneki olmadan).
+String _errText(Object e) => e is StateError ? e.message : '$e';
 
 double _parseD(String s) => double.tryParse(s.trim().replaceAll(',', '.')) ?? 0;
 int _codeNum(String c) => int.tryParse(RegExp(r'(\d+)\s*$').firstMatch(c)?.group(1) ?? '') ?? 0;
@@ -272,7 +278,15 @@ Future<T?> _showSheetDialog<T>(BuildContext context, Widget Function(BuildContex
   );
 }
 
-Future<void> showAddProduct(BuildContext context) => _showDrawer<void>(context, (_) => const _ProductDrawer());
+/// [barcode]: barkod okuyucudan gelen kod (Product Action Wizard → bilinmeyen barkod) alanı önceden doldurur.
+Future<void> showAddProduct(BuildContext context, {String barcode = ''}) =>
+    _showDrawer<void>(context, (_) => _ProductDrawer(initialBarcode: barcode.trim()));
+
+/// Barkod sihirbazı için mevcut stok diyaloğu (type: in | out | damaged | return | count).
+void showInventoryStockDialog(BuildContext context, String productId, String type) => _showStock(context, productId, type);
+
+/// Barkod sihirbazı için mevcut ürün detay çekmecesi.
+void showInventoryProductDetail(BuildContext context, String productId) => _showDetail(context, productId);
 void _showEdit(BuildContext context, AppProduct p) => _showDrawer<void>(context, (_) => _ProductDrawer(edit: p));
 void _showDetail(BuildContext context, String id) => _showDrawer<void>(context, (_) => _DetailDrawer(id: id, host: context));
 void _showStock(BuildContext context, String id, String type) =>
@@ -687,6 +701,12 @@ class _HeaderBar extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            _GlassActionBtn(
+              label: 'Scanner',
+              icon: CupertinoIcons.barcode_viewfinder,
+              onTap: () => showScannerSettings(context, scan: const ScanContext.inventory()),
+            ),
+            const SizedBox(width: 8),
             _GlassActionBtn(
               label: 'Export CSV',
               icon: CupertinoIcons.cloud_download,
@@ -2420,10 +2440,25 @@ class _StockDialogState extends ConsumerState<_StockDialog> {
   bool _received = false;
   String? _error;
 
+  // Siparişsiz satın alma: stok girişiyle birlikte gider yazılır. Düzeltmeler için kapatılır.
+  final _cost = TextEditingController();
+  bool _purchase = true;
+  bool _paid = true;
+
+  /// Bu diyalogdaki kaydın kimliği: çift gönderim / yeniden deneme ikinci kayıt üretmez.
+  late final String _opId = ref.read(inventoryActionsProvider).newOpId();
+
+  /// Kayıt sürerken (ve başarıyla kapanırken) ikinci tıklama yok sayılır.
+  bool _saving = false;
+
+  bool get _records => _type == 'in' && _poId == null && _purchase;
+
   @override
   void initState() {
     super.initState();
-    _qty.text = _type == 'count' ? _num(_current()?.stock ?? 0) : '1';
+    final p = _current();
+    _qty.text = _type == 'count' ? _num(p?.stock ?? 0) : '1';
+    if (p != null && p.costPrice > 0) _cost.text = _num(p.costPrice);
   }
 
   @override
@@ -2431,6 +2466,7 @@ class _StockDialogState extends ConsumerState<_StockDialog> {
     _qty.dispose();
     _note.dispose();
     _ref.dispose();
+    _cost.dispose();
     super.dispose();
   }
 
@@ -2468,6 +2504,7 @@ class _StockDialogState extends ConsumerState<_StockDialog> {
   }
 
   Future<void> _submit(AppProduct p, AppSupplier? sup) async {
+    if (_saving) return;
     final q = _parseD(_qty.text);
     if (_type != 'count' && q <= 0) {
       setState(() => _error = 'Enter a quantity greater than zero.');
@@ -2486,10 +2523,17 @@ class _StockDialogState extends ConsumerState<_StockDialog> {
       setState(() => _error = 'Nothing to change — the quantity is already correct.');
       return;
     }
+    if (_records && q * _parseD(_cost.text) < 0.005) {
+      setState(() => _error = 'Enter the unit purchase cost, or turn off the purchase expense.');
+      return;
+    }
+    final cost = _parseD(_cost.text);
+    _saving = true;
     try {
       if (_type == 'in' && _received && _poId != null && _poIdx >= 0 && sup != null) {
         // Sipariş teslimi: stok + PO kalemi + borç TEK atomik işlemde (stok iki kez artmaz).
         if (q != q.roundToDouble() || q.toInt() > _poLeft) {
+          _saving = false;
           setState(() => _error = 'This order line has only $_poLeft ${p.unit} left to receive.');
           return;
         }
@@ -2499,16 +2543,33 @@ class _StockDialogState extends ConsumerState<_StockDialog> {
               _poId!,
               qtyByItem: {_poIdx: q.toInt()},
               products: products,
+              receiptId: _opId,
               note: _note.text.trim(),
             );
+      } else if (_records) {
+        await ref.read(inventoryActionsProvider).receivePurchase(
+              p,
+              qty: q,
+              unitCost: cost,
+              opId: _opId,
+              paid: _paid,
+              method: 'cash',
+              note: _note.text.trim(),
+              reference: _ref.text.trim(),
+            );
       } else {
-        await ref.read(inventoryActionsProvider).adjust(p, delta, type: _type, note: _note.text.trim(), reference: _ref.text.trim());
+        await ref.read(inventoryActionsProvider).adjust(p, delta, type: _type, note: _note.text.trim(), reference: _ref.text.trim(), opId: _opId);
       }
       if (!mounted) return;
-      Toast.show(context, title: 'Stock updated', message: '${p.name} · ${delta > 0 ? '+' : ''}${_num(delta)} ${p.unit}');
+      Toast.show(
+        context,
+        title: _records ? 'Stock and expense recorded' : 'Stock updated',
+        message: '${p.name} · ${delta > 0 ? '+' : ''}${_num(delta)} ${p.unit}${_records ? ' · EGP ${_num(q * cost)}' : ''}',
+      );
       Navigator.of(context).pop();
     } catch (e) {
-      if (mounted) setState(() => _error = 'Could not update stock: $e');
+      _saving = false;
+      if (mounted) setState(() => _error = 'Could not update stock: ${_errText(e)}');
     }
   }
 
@@ -2658,6 +2719,57 @@ class _StockDialogState extends ConsumerState<_StockDialog> {
                   ),
                 ),
               ),
+            ],
+            if (_type == 'in' && _poId == null) ...[
+              const SizedBox(height: 14),
+              _SwitchRow(
+                icon: CupertinoIcons.money_dollar_circle,
+                title: 'Record purchase expense',
+                subtitle: 'Turn off for corrections or stock that was already paid for',
+                color: _emeraldSoft,
+                value: _purchase,
+                onChanged: (v) => setState(() {
+                  _purchase = v;
+                  _error = null;
+                }),
+              ),
+              if (_purchase) ...[
+                const SizedBox(height: 10),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const _Label('Unit purchase cost'),
+                          _Field(
+                            controller: _cost,
+                            hint: '0',
+                            prefix: 'EGP  ',
+                            keyboard: const TextInputType.numberWithOptions(decimal: true),
+                            formatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+                            onChanged: (_) => setState(() => _error = null),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Wrap(
+                        spacing: 6,
+                        children: [
+                          _PickChip(label: 'Paid', selected: _paid, color: _emeraldSoft, onTap: () => setState(() => _paid = true)),
+                          _PickChip(label: 'Unpaid', selected: !_paid, color: _amberSoft, onTap: () => setState(() => _paid = false)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text('Expense total: EGP ${_num(math.max(0, _parseD(_qty.text)) * _parseD(_cost.text))}', style: _mono(11, c: _emeraldSoft)),
+              ],
             ],
             const SizedBox(height: 14),
             Row(
@@ -3185,8 +3297,11 @@ class _BulkReorderDialogState extends ConsumerState<_BulkReorderDialog> {
 
 // ───────────────────────── Add / Edit product drawer (wizard) ─────────────────────────
 class _ProductDrawer extends ConsumerStatefulWidget {
-  const _ProductDrawer({this.edit});
+  const _ProductDrawer({this.edit, this.initialBarcode = ''});
   final AppProduct? edit;
+
+  /// Yeni ürün: barkod okuyucudan gelen kod.
+  final String initialBarcode;
 
   @override
   ConsumerState<_ProductDrawer> createState() => _ProductDrawerState();
@@ -3218,7 +3333,61 @@ class _ProductDrawerState extends ConsumerState<_ProductDrawer> {
   bool _active = true;
   bool _skuTouched = false;
 
+  /// Ürünün eklendiği teslim alınmış sipariş kalemi (seçildiyse).
+  AppReceivedLine? _from;
+
+  /// Bu formdan oluşacak kaydın kimliği: çift gönderim ikinci ürün üretmez.
+  late String _opId = ref.read(inventoryActionsProvider).newOpId();
+
   bool get _editing => widget.edit != null;
+
+  /// Kayıt sürerken (ve başarıyla kapanırken) ikinci tıklama yok sayılır.
+  bool _saving = false;
+
+  /// Teslim alınan kalemi forma uygular; aynı kaleme ikinci dokunuş seçimi kaldırır.
+  void _pickReceived(AppReceivedLine l) {
+    final off = _from?.key == l.key;
+    setState(() {
+      _error = null;
+      _from = off ? null : l;
+      _name.text = off ? '' : l.item.name;
+      _cost.text = off || l.item.unitPrice <= 0 ? '' : _num(l.item.unitPrice);
+      _stock.text = off ? '' : '${l.qty}';
+      _supplierId = off ? '' : l.supplier.id;
+      if (!off && l.item.sku.isNotEmpty && !_all.any((p) => p.sku.trim().toLowerCase() == l.item.sku.trim().toLowerCase())) {
+        _sku.text = l.item.sku;
+        _skuTouched = true;
+      }
+    });
+  }
+
+  /// Kalemin ürünü envanterde zaten var: gelen miktar o ürünün stoğuna eklenir.
+  Future<void> _addToExisting(AppReceivedLine l) async {
+    final p = l.match!;
+    final ok = await rvConfirm(
+      context,
+      title: 'Add to existing stock?',
+      message: '${p.name} is already in inventory. ${l.qty} received on ${l.order.number} will be added to its stock. No new expense is created.',
+      confirmLabel: 'Add to stock',
+      danger: false,
+      icon: CupertinoIcons.cube_box,
+    );
+    if (!ok || !mounted || _saving) return;
+    _saving = true;
+    try {
+      await ref.read(inventoryActionsProvider).addReceived(l, p, opId: _opId);
+      if (!mounted) return;
+      Toast.show(context, title: 'Stock updated', message: '${p.name} · +${l.qty} ${p.unit}');
+      setState(() {
+        _opId = ref.read(inventoryActionsProvider).newOpId();
+        _error = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = _errText(e));
+    } finally {
+      _saving = false;
+    }
+  }
 
   @override
   void initState() {
@@ -3243,7 +3412,22 @@ class _ProductDrawerState extends ConsumerState<_ProductDrawer> {
       _compat = [...e.compatible];
       _active = e.active;
       _skuTouched = true;
+    } else if (widget.initialBarcode.isNotEmpty) {
+      _barcode.text = widget.initialBarcode;
     }
+  }
+
+  /// Çekmece açıkken okutulan barkod mevcut Barcode alanına yazılır (başka işlem yapılmaz).
+  void _onScan(String code) {
+    final used = _all.where((p) => p.id != widget.edit?.id && p.barcode.trim().isNotEmpty && p.barcode.trim().toUpperCase() == code.trim().toUpperCase()).toList();
+    setState(() => _barcode.text = code);
+    Toast.show(
+      context,
+      title: used.isEmpty ? 'Barcode captured' : 'Barcode already in use',
+      message: used.isEmpty ? code : '$code · ${used.first.name}',
+      tone: used.isEmpty ? StatusTone.accent : StatusTone.warning,
+      icon: CupertinoIcons.barcode,
+    );
   }
 
   @override
@@ -3277,6 +3461,11 @@ class _ProductDrawerState extends ConsumerState<_ProductDrawer> {
       final mx = _parseD(_max.text);
       if (mx > 0 && re > mx) return 'The reorder point cannot be higher than the target stock.';
       if (!_editing && _parseD(_stock.text) < 0) return 'Opening stock cannot be negative.';
+      final from = _from;
+      if (from != null) {
+        final q = _parseD(_stock.text);
+        if (q < 1 || q != q.roundToDouble() || q > from.qty) return 'Enter a whole quantity between 1 and ${from.qty} (received on ${from.order.number}).';
+      }
     }
     return null;
   }
@@ -3304,6 +3493,7 @@ class _ProductDrawerState extends ConsumerState<_ProductDrawer> {
   }
 
   Future<void> _submit() async {
+    if (_saving) return;
     for (var i = 0; i < 2; i++) {
       final err = _validate(i);
       if (err != null) {
@@ -3324,6 +3514,7 @@ class _ProductDrawerState extends ConsumerState<_ProductDrawer> {
     }
 
     final actions = ref.read(inventoryActionsProvider);
+    _saving = true;
     try {
       if (_editing) {
         await actions.update(widget.edit!.id, <String, Object?>{
@@ -3365,13 +3556,16 @@ class _ProductDrawerState extends ConsumerState<_ProductDrawer> {
           compatible: _compat,
           notes: _notes.text.trim(),
           active: _active,
+          from: _from,
+          opId: _opId,
         );
       }
       if (!mounted) return;
-      Toast.show(context, title: _editing ? 'Product updated' : 'Product added', message: _name.text.trim());
+      Toast.show(context, title: _editing ? 'Product updated' : 'Product added', message: _from == null ? _name.text.trim() : '${_name.text.trim()} · ${_from!.order.number}');
       Navigator.of(context).pop();
     } catch (e) {
-      if (mounted) setState(() => _error = 'Could not save: $e');
+      _saving = false;
+      if (mounted) setState(() => _error = 'Could not save: ${_errText(e)}');
     }
   }
 
@@ -3393,7 +3587,10 @@ class _ProductDrawerState extends ConsumerState<_ProductDrawer> {
         body = _stepSourcing();
     }
 
-    return _DrawerShell(
+    return BarcodeScanScope(
+      captureWhileTyping: true,
+      onScan: _onScan,
+      child: _DrawerShell(
       child: Column(
         children: [
           Padding(
@@ -3503,6 +3700,7 @@ class _ProductDrawerState extends ConsumerState<_ProductDrawer> {
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -3511,9 +3709,40 @@ class _ProductDrawerState extends ConsumerState<_ProductDrawer> {
     if (_category.text.trim().isNotEmpty && !existing.any((c) => c.toLowerCase() == _category.text.trim().toLowerCase())) {
       existing.add(_category.text.trim());
     }
+    final received = _editing
+        ? const <AppReceivedLine>[]
+        : StockPlanner.receivedLines(
+            ref.watch(suppliersProvider).asData?.value ?? const <AppSupplier>[],
+            ref.watch(inventoryProvider).asData?.value ?? const <AppProduct>[],
+          );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (received.isNotEmpty) ...[
+          _Label('Received supplier orders (${received.length})'),
+          Text('Pick an item that already arrived to fill in its supplier, name, cost and quantity.', style: _inter(10, c: const Color(0x88F8FAFC), h: 1.4)),
+          const SizedBox(height: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 236),
+            child: SingleChildScrollView(
+              child: Column(
+                children: [
+                  for (final l in received)
+                    _SupplierTile(
+                      key: ValueKey(l.key),
+                      title: l.item.name,
+                      subtitle: '${l.order.number}  ·  ${l.qty} received  ·  EGP ${_num(l.item.unitPrice)}  ·  ${l.supplier.name}',
+                      icon: l.match == null ? CupertinoIcons.cube_box : CupertinoIcons.plus_circle,
+                      color: l.match == null ? _emeraldSoft : _cyanSoft,
+                      selected: _from?.key == l.key,
+                      onTap: () => l.match == null ? _pickReceived(l) : _addToExisting(l),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
         const _Label('Product name'),
         _Field(controller: _name, hint: 'e.g. Mobil 1 5W-30 Synthetic', icon: CupertinoIcons.cube_box, onChanged: (_) => setState(() => _error = null)),
         const SizedBox(height: 14),
@@ -3679,7 +3908,7 @@ class _ProductDrawerState extends ConsumerState<_ProductDrawer> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _Label(_editing ? 'Current stock' : 'Opening stock'),
+                  _Label(_editing ? 'Current stock' : (_from != null ? 'Received quantity' : 'Opening stock')),
                   _Field(
                     controller: _stock,
                     hint: '0',
@@ -3711,6 +3940,13 @@ class _ProductDrawerState extends ConsumerState<_ProductDrawer> {
             ),
           ],
         ),
+        if (_from != null) ...[
+          const SizedBox(height: 5),
+          Text('${_from!.qty} received on ${_from!.order.number}. Adding it here does not create another expense.', style: _inter(10, c: const Color(0x88F8FAFC))),
+        ] else if (!_editing) ...[
+          const SizedBox(height: 5),
+          Text('Opening stock is not recorded as an expense.', style: _inter(10, c: const Color(0x88F8FAFC))),
+        ],
         if (_editing) ...[
           const SizedBox(height: 5),
           Text('Change stock from the Stock tab so every movement is logged.', style: _inter(10, c: const Color(0x88F8FAFC))),

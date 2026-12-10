@@ -420,6 +420,18 @@ final billingApiProvider = Provider<BillingApi?>((ref) {
   return ok ? BillingApi(url) : null;
 });
 
+/// The payments Worker client once its address has loaded from the database.
+/// A page opened directly (such as XPay's redirect back) asks before that has
+/// happened, and an unlistened stream never loads, so this listens while it
+/// waits. Null when no address arrives within [timeout].
+Future<BillingApi?> waitForBillingApi(ProviderContainer container, {Duration timeout = const Duration(seconds: 15)}) {
+  final ready = Completer<BillingApi?>();
+  final sub = container.listen<BillingApi?>(billingApiProvider, (_, api) {
+    if (api != null && !ready.isCompleted) ready.complete(api);
+  }, fireImmediately: true);
+  return ready.future.timeout(timeout, onTimeout: () => null).whenComplete(sub.close);
+}
+
 /// Server catalog (XPay prices by lookup key + payment-method registry).
 final billingCatalogProvider = FutureProvider<BillingCatalog?>((ref) async {
   final api = ref.watch(billingApiProvider);

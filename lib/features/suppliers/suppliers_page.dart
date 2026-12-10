@@ -18,6 +18,8 @@ import '../../shared/widgets/premium_button.dart';
 import '../../shared/widgets/premium_card.dart';
 import '../../shared/widgets/toast.dart';
 import '../shell/app_shell.dart';
+import '../scanner/barcode_lookup.dart';
+import '../scanner/barcode_scanner.dart';
 import '../../core/i18n/i18n.dart';
 
 // ───────────────────────── Tokens & Typography ─────────────────────────
@@ -1254,7 +1256,7 @@ class _DetailDrawerState extends ConsumerState<_DetailDrawer> {
       await actions.delete(s.id);
       if (host.mounted) Toast.show(host, title: 'Supplier deleted', message: s.name, tone: StatusTone.warning);
     } catch (e) {
-      if (host.mounted) Toast.show(host, title: 'Could not delete', message: '$e', tone: StatusTone.warning);
+      if (host.mounted) Toast.show(host, title: 'Could not delete', message: e is StateError ? e.message : '$e', tone: StatusTone.warning);
     }
   }
 
@@ -1887,7 +1889,7 @@ class _OrderTileState extends State<_OrderTile> {
                                   if (r.at > 0) Fmt.dateTime(_ms(r.at)),
                                   '${r.lines.fold<int>(0, (a, l) => a + l.qty)} units',
                                   if (r.invoiceNo.isNotEmpty) 'Inv ${r.invoiceNo}',
-                                  if (r.lines.any((l) => !l.stocked)) 'not stocked',
+                                  if (r.lines.any((l) => !l.stocked && l.index >= 0 && l.index < o.items.length && o.items[l.index].awaitingStock > 0)) 'waiting to be added to inventory',
                                 ].join('  ·  '),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -2769,7 +2771,7 @@ class _OrderDialogState extends ConsumerState<_OrderDialog> {
                             child: Row(
                               children: [
                                 Tooltip(
-                                  message: _items[i].productId.isEmpty ? 'Not linked to an inventory product — stock will not update on delivery' : 'Linked to inventory',
+                                  message: _items[i].productId.isEmpty ? 'New item — after delivery, add it from Inventory → Add product' : 'Linked to inventory',
                                   child: Icon(_items[i].productId.isEmpty ? CupertinoIcons.exclamationmark_circle : CupertinoIcons.link, size: 12, color: _items[i].productId.isEmpty ? AppColors.amber : AppColors.jade),
                                 ),
                                 const SizedBox(width: 8),
@@ -2905,6 +2907,35 @@ class _ReceiveDialogState extends ConsumerState<_ReceiveDialog> {
   final _note = TextEditingController();
   String? _error;
 
+  /// Bu teslimatın kimliği: çift gönderim / yeniden deneme ikinci teslimat ve gider üretmez.
+  late final String _receiptId = ref.read(supplierActionsProvider).newReceiptId();
+
+  /// Kayıt sürerken (ve başarıyla kapanırken) ikinci tıklama yok sayılır.
+  bool _saving = false;
+
+  /// Barkod okuyucuyla bulunan kalem (vurgulanır). Miktarlar değiştirilmez.
+  int? _scanHit;
+
+  void _onScan(String code, AppSupplierOrder o, List<AppProduct> products) {
+    final look = lookupBarcode(products, code);
+    if (!look.found) {
+      Toast.show(context, title: 'Unknown barcode', message: '$code is not in inventory.', tone: StatusTone.warning, icon: CupertinoIcons.barcode);
+      return;
+    }
+    final ids = {for (final p in look.matches) p.id};
+    for (var i = 0; i < o.items.length; i++) {
+      final it = o.items[i];
+      if (it.remaining <= 0) continue;
+      final m = StockPlanner.matchProduct(it, products);
+      if (m != null && ids.contains(m.id)) {
+        setState(() => _scanHit = i);
+        Toast.show(context, title: 'On this order', message: '${it.name} — ${it.remaining} of ${it.qty} still to receive', tone: StatusTone.positive, icon: CupertinoIcons.barcode);
+        return;
+      }
+    }
+    Toast.show(context, title: 'Not on this order', message: '${look.matches.first.name} has nothing left to receive on ${o.number}.', tone: StatusTone.warning, icon: CupertinoIcons.barcode);
+  }
+
   @override
   void dispose() {
     for (final c in _qty.values) {
@@ -2919,6 +2950,7 @@ class _ReceiveDialogState extends ConsumerState<_ReceiveDialog> {
   int _q(int i) => int.tryParse(_qty[i]?.text.trim() ?? '') ?? 0;
 
   Future<void> _submit(AppSupplier s, AppSupplierOrder o, List<AppProduct> products) async {
+    if (_saving) return;
     final lines = <int, int>{};
     for (var i = 0; i < o.items.length; i++) {
       final q = _q(i);
@@ -2933,12 +2965,14 @@ class _ReceiveDialogState extends ConsumerState<_ReceiveDialog> {
       setState(() => _error = 'Enter a received quantity for at least one item.');
       return;
     }
+    _saving = true;
     try {
       final r = await ref.read(supplierActionsProvider).receive(
             s.id,
             o.id,
             qtyByItem: lines,
             products: products,
+            receiptId: _receiptId,
             invoiceNo: _invNo.text.trim(),
             invoiceAmount: _parseD(_invAmt.text),
             note: _note.text.trim(),
@@ -2946,13 +2980,14 @@ class _ReceiveDialogState extends ConsumerState<_ReceiveDialog> {
       if (!mounted) return;
       final msg = [
         r.status == 'received' ? 'Fully received' : 'Partially received',
-        '${Fmt.egp(r.billed)} added to payables',
-        if (r.unmatched.isNotEmpty) '${r.unmatched.length} item(s) not linked to inventory — update their stock manually',
+        r.billed > 0 ? '${Fmt.egp(r.billed)} added to payables and expenses' : 'No cost entered, so no expense was recorded',
+        if (r.unmatched.isNotEmpty) '${r.unmatched.length} new item(s) ready in Inventory → Add product',
       ].join(' · ');
-      Toast.show(context, title: '${r.number} · stock updated', message: msg, tone: r.unmatched.isEmpty ? StatusTone.accent : StatusTone.warning);
+      Toast.show(context, title: r.duplicate ? '${r.number} · already recorded' : (r.stockedLines > 0 ? '${r.number} · stock updated' : '${r.number} · delivery recorded'), message: msg, tone: r.unmatched.isEmpty ? StatusTone.accent : StatusTone.warning);
       Navigator.of(context).pop();
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      _saving = false;
+      if (mounted) setState(() => _error = e is StateError ? e.message : '$e');
     }
   }
 
@@ -2982,7 +3017,10 @@ class _ReceiveDialogState extends ConsumerState<_ReceiveDialog> {
     }
     final invoiceAmt = _parseD(_invAmt.text);
 
-    return _DialogShell(
+    return BarcodeScanScope(
+      captureWhileTyping: true,
+      onScan: (code) => _onScan(code, order, products),
+      child: _DialogShell(
       maxWidth: 600,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
@@ -3031,12 +3069,13 @@ class _ReceiveDialogState extends ConsumerState<_ReceiveDialog> {
               if (order.items[i].remaining > 0)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: Container(
+                  child: AnimatedContainer(
+                    duration: _med,
                     padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.03),
+                      color: _scanHit == i ? AppColors.jade.withValues(alpha: 0.08) : Colors.white.withValues(alpha: 0.03),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
+                      border: Border.all(color: _scanHit == i ? AppColors.jade.withValues(alpha: 0.55) : Colors.white.withValues(alpha: 0.05)),
                     ),
                     child: Row(
                       children: [
@@ -3047,7 +3086,7 @@ class _ReceiveDialogState extends ConsumerState<_ReceiveDialog> {
                               Text(order.items[i].name, maxLines: 1, overflow: TextOverflow.ellipsis, style: _inter(12, c: AppColors.textPrimary, w: FontWeight.w500)),
                               const SizedBox(height: 2),
                               Text(
-                                '${order.items[i].remaining} left of ${order.items[i].qty} · ${Fmt.egp(order.items[i].unitPrice)} each · ${StockPlanner.matchProduct(order.items[i], products) != null ? 'stock will be added' : 'not linked to inventory'}',
+                                '${order.items[i].remaining} left of ${order.items[i].qty} · ${Fmt.egp(order.items[i].unitPrice)} each · ${StockPlanner.matchProduct(order.items[i], products) != null ? 'stock will be added' : 'new item, add it to inventory after receiving'}',
                                 style: _inter(10, c: StockPlanner.matchProduct(order.items[i], products) != null ? AppColors.textTertiary : AppColors.amber),
                               ),
                             ],
@@ -3138,6 +3177,7 @@ class _ReceiveDialogState extends ConsumerState<_ReceiveDialog> {
           ],
         ),
       ),
+    ),
     );
   }
 }

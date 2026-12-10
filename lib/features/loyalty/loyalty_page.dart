@@ -1121,6 +1121,7 @@ class _MembersTabState extends ConsumerState<_MembersTab> {
     final q = _query.trim().toLowerCase();
 
     final filtered = all.where((m) {
+      if (m.archived) return false;
       if (_tier != 'All' && m.tier != _tier) return false;
       if (q.isEmpty) return true;
       return m.name.toLowerCase().contains(q) || m.phone.contains(q);
@@ -2434,12 +2435,13 @@ class _AdjustDrawerState extends ConsumerState<_AdjustDrawer> {
 
   @override
   Widget build(BuildContext context) {
-    final all = ref.watch(loyaltyMembersProvider).asData?.value ?? const <AppLoyaltyMember>[];
+    final members = ref.watch(loyaltyMembersProvider).asData?.value ?? const <AppLoyaltyMember>[];
+    final all = [for (final m in members) if (!m.archived) m]; // seçici ve toplu işlem: yalnızca aktif müşteriler
     final cfg = ref.watch(loyaltyConfigProvider).asData?.value ?? const AppLoyaltyConfig();
     final rules = (ref.watch(loyaltyRulesLiveProvider).asData?.value ?? const <AppLoyaltyRule>[]).where((r) => r.enabled).toList();
 
     AppLoyaltyMember? sel;
-    for (final m in all) {
+    for (final m in members) {
       if (m.id == _memberId) {
         sel = m;
         break;

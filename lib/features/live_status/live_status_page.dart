@@ -179,7 +179,7 @@ Future<void> _syncVehicle(
       'updatedAt': ServerValue.timestamp,
     };
     if (closing) data['lastService'] = _nowMs();
-    final ownerLinked = (ref.read(customersProvider).asData?.value ?? const <AppCustomer>[])
+    final ownerLinked = (ref.read(allCustomersProvider).asData?.value ?? const <AppCustomer>[])
         .any((c) => c.id == ownerId && c.linked);
     final isBranch = ref.read(activeBranchIdProvider) != null && !ownerLinked;
     final customerPath = isBranch

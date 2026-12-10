@@ -10,8 +10,9 @@ import 'package:flutter_riverpod/legacy.dart';
 
 import '../data/models/admin_calcs.dart';
 import '../data/models/model1.dart';
-import '../data/models/finance_models.dart' show Perms;
+import '../data/models/finance_models.dart' show AppExpense, ExpenseCategories, ExpenseStatus, Perms, expensePaymentMethods, money2, toCents;
 import 'access_guard.dart';
+import 'finance_providers.dart' show Actor, actorProvider;
 import '../core/code_registry.dart';
 
 Map<dynamic, dynamic>? _asMap(dynamic v) => v is Map ? Map<dynamic, dynamic>.from(v) : null;
@@ -58,20 +59,27 @@ Stream<Map<String, Map<dynamic, dynamic>>> branchCustomersStream(Ref ref) {
   final local = <String, Map<dynamic, dynamic>>{};
   final globals = <String, Map<dynamic, dynamic>?>{};
   final subs = <String, StreamSubscription<DatabaseEvent>>{};
+  Map<dynamic, dynamic>? meta;
+  var branchReady = false;
 
   void emit() {
-    if (ctrl.isClosed) return;
+    if (ctrl.isClosed || meta == null || !branchReady) return;
     final out = <String, Map<dynamic, dynamic>>{};
     local.forEach((uid, rec) {
       if (rec['linked'] == true) {
         final g = globals[uid];
-        out[uid] = g == null ? rec : <dynamic, dynamic>{...g, 'linked': true};
+        out[uid] = applyCustomerMeta(g == null ? rec : <dynamic, dynamic>{...g, 'linked': true}, meta![uid], mid);
       } else {
-        out[uid] = rec;
+        out[uid] = applyCustomerMeta(rec, meta![uid], mid);
       }
     });
     ctrl.add(out);
   }
+
+  final metaSub = _listenCustomerMeta(root, (m) {
+    meta = m;
+    emit();
+  });
 
   final branchSub = FirebaseDatabase.instance.ref('$root/customers').onValue.listen((e) {
     local.clear();
@@ -97,12 +105,14 @@ Stream<Map<String, Map<dynamic, dynamic>>> branchCustomersStream(Ref ref) {
         emit();
       }, onError: (Object _) {});
     }
+    branchReady = true;
     emit();
   }, onError: (Object err, StackTrace st) {
     if (!ctrl.isClosed) ctrl.addError(err, st);
   });
 
   ref.onDispose(() {
+    metaSub.cancel();
     branchSub.cancel();
     for (final s in subs.values) {
       s.cancel();
@@ -112,6 +122,14 @@ Stream<Map<String, Map<dynamic, dynamic>>> branchCustomersStream(Ref ref) {
   });
   return ctrl.stream;
 }
+
+/// Merkezin müşteri düzeltmeleri / arşiv işaretleri ({root}/customerMeta). Okunamazsa boş sayılır:
+/// liste yine de gösterilir.
+StreamSubscription<DatabaseEvent> _listenCustomerMeta(String root, void Function(Map<dynamic, dynamic>) onData) =>
+    FirebaseDatabase.instance.ref('$root/customerMeta').onValue.listen(
+          (e) => onData(_asMap(e.snapshot.value) ?? const {}),
+          onError: (Object _) => onData(const {}),
+        );
 
 /// Müşteriyi merkezin üye indeksine ekler (merchants/{mid}/memberIndex/{uid}). Hata yutulur:
 /// indeks yalnızca listeleme içindir, bağlantının kendisi customers/{uid} altındadır.
@@ -181,18 +199,24 @@ Stream<Map<String, Map<dynamic, dynamic>>> mainMembersStream(Ref ref) {
   var ids = <String>{};
   var indexReady = false;
   StreamSubscription<DatabaseEvent>? indexSub;
+  Map<dynamic, dynamic>? meta;
 
   void emit() {
-    if (ctrl.isClosed || !indexReady) return;
+    if (ctrl.isClosed || !indexReady || meta == null) return;
     // İlk yüklemede tüm üyeler gelene kadar bekle (liste parça parça "boş" görünmesin).
     if (!ids.every(loaded.contains)) return;
     final out = <String, Map<dynamic, dynamic>>{};
     for (final id in ids) {
       final g = globals[id];
-      if (g != null && isMainBranchMember(g, mid)) out[id] = g;
+      if (g != null && isMainBranchMember(g, mid)) out[id] = applyCustomerMeta(g, meta![id], mid);
     }
     ctrl.add(out);
   }
+
+  final metaSub = _listenCustomerMeta('merchants/$mid', (m) {
+    meta = m;
+    emit();
+  });
 
   void listenIndex() {
     indexSub = FirebaseDatabase.instance.ref('merchants/$mid/memberIndex').onValue.listen((e) {
@@ -225,6 +249,7 @@ Stream<Map<String, Map<dynamic, dynamic>>> mainMembersStream(Ref ref) {
   });
 
   ref.onDispose(() {
+    metaSub.cancel();
     indexSub?.cancel();
     for (final s in subs.values) {
       s.cancel();
@@ -340,7 +365,10 @@ final merchantProvider = StreamProvider<AppMerchant?>((ref) {
 
 // 4. Customers. Ana şube yalnızca merkeze bağlı müşterileri gösterir; ikincil şubeler kendi
 // branchData/{bid}/customers kayıtlarını (ve müşteri uygulamasından bağlananları) gösterir.
-final customersProvider = StreamProvider<List<AppCustomer>>((ref) {
+//
+// [allCustomersProvider] arşivlenenleri de içerir (geçmiş kayıtlardan müşteri çözümlemek için);
+// listeler ve müşteri seçiciler yalnızca aktif olanları veren [customersProvider]'ı kullanır.
+final allCustomersProvider = StreamProvider<List<AppCustomer>>((ref) {
   final mid = ref.watch(currentMerchantIdProvider);
   if (mid.isEmpty) return Stream.value([]);
   final bid = ref.watch(activeBranchIdProvider);
@@ -368,6 +396,77 @@ final customersProvider = StreamProvider<List<AppCustomer>>((ref) {
     return list;
   });
 });
+
+final customersProvider = Provider<AsyncValue<List<AppCustomer>>>((ref) {
+  return ref.watch(allCustomersProvider).whenData((l) => [for (final c in l) if (!c.archived) c]);
+});
+
+final customerActionsProvider = Provider<CustomerActions>((ref) {
+  return CustomerActions(ref.watch(dataRootProvider), actor: ref.watch(actorProvider));
+});
+
+/// Müşteri bilgisi düzenleme ve aktif listeden kaldırma / geri alma. Yalnızca
+/// {dataRoot}/customerMeta/{uid} yazılır (bkz. admin_calcs.applyCustomerMeta).
+class CustomerActions {
+  CustomerActions(this.rootPath, {this.actor = const Actor('', '')});
+  final String rootPath;
+  final Actor actor;
+  String get mid => rootPath.split('/').length > 1 ? rootPath.split('/')[1] : '';
+
+  DatabaseReference _meta(String uid) => FirebaseDatabase.instance.ref('$rootPath/customerMeta/$uid');
+
+  void _guard(String uid) {
+    if (mid.isEmpty) throw StateError('No merchant session');
+    if (uid.isEmpty) throw ArgumentError('Customer not found.');
+  }
+
+  Future<void> edit(AppCustomer c, {required String name, required String phone, required String email, required String notes}) async {
+    AccessGuard.require(Perms.customersEdit);
+    _guard(c.id);
+    final next = {'name': name.trim(), 'phone': phone.trim(), 'email': email.trim(), 'notes': notes.trim()};
+    if (next['name']!.isEmpty) throw ArgumentError('Name is required.');
+    if (next['phone']!.isEmpty) throw ArgumentError('Phone is required.');
+
+    final db = FirebaseDatabase.instance;
+    Map<dynamic, dynamic>? raw;
+    if (rootPath.split('/').length > 3) raw = _asMap((await db.ref('$rootPath/customers/${c.id}').get()).value);
+    if (raw == null || raw['linked'] == true) raw = _asMap((await db.ref('customers/${c.id}').get()).value) ?? raw;
+    if (raw == null) throw StateError('Customer not found.');
+
+    final edits = <String, Object?>{};
+    for (final f in kCustomerEditFields) {
+      final was = customerFieldValue(raw, f, mid);
+      if (next[f] != was) edits[f] = {'value': next[f], 'was': was};
+    }
+    await _meta(c.id).update({
+      'edits': edits.isEmpty ? null : edits,
+      'editedAt': ServerValue.timestamp,
+      'editedBy': actor.name,
+    });
+  }
+
+  /// Aktif listeden kaldırır. Müşterinin hesabı ve tüm geçmiş kayıtları aynen durur.
+  Future<void> archive(AppCustomer c) async {
+    AccessGuard.require(Perms.customersDelete);
+    _guard(c.id);
+    await _meta(c.id).update({
+      'archived': {'at': ServerValue.timestamp, 'by': actor.name, 'byId': actor.id},
+    });
+  }
+
+  Future<void> restore(String uid) async {
+    AccessGuard.require(Perms.customersDelete);
+    _guard(uid);
+    await _meta(uid).update({'archived': null});
+  }
+
+  /// Add Customer ile yeniden eklenen müşteri aktif listeye döner.
+  Future<void> reactivateOnAdd(String uid) async {
+    AccessGuard.require(Perms.customersCreate);
+    _guard(uid);
+    await _meta(uid).update({'archived': null});
+  }
+}
 
 // 5. Vehicles follow the same ownership boundary as customers.
 final vehiclesProvider = StreamProvider<List<AppVehicle>>((ref) {
@@ -1430,7 +1529,7 @@ final suppliersProvider = StreamProvider<List<AppSupplier>>((ref) {
 
 // 9b. Supplier işlemleri (yazma)
 final supplierActionsProvider = Provider<SupplierActions>((ref) {
-  return SupplierActions(ref.watch(dataRootProvider));
+  return SupplierActions(ref.watch(dataRootProvider), actor: ref.watch(actorProvider));
 });
 
 /// receive() sonucu.
@@ -1441,21 +1540,105 @@ class ReceiveResult {
     required this.stockedLines,
     required this.unmatched,
     required this.billed,
+    this.duplicate = false,
   });
   final String number;
+
+  /// Bu teslimat daha önce kaydedilmişti; hiçbir şey yeniden yazılmadı.
+  final bool duplicate;
 
   /// partial | received
   final String status;
   final int stockedLines;
 
-  /// Envanterdeki bir ürüne bağlanamadığı için stoğu güncellenmeyen kalemler.
+  /// Envanterde ürünü olmayan kalemler: Inventory → Add product içinde eklenmeyi bekler.
   final List<String> unmatched;
+
+  /// Borca ve giderlere yazılan tutar (0 → gider kaydı oluşmaz).
   final double billed;
 }
 
+// ───────── Satın alma kilidi ─────────
+// Stok + hareket + gider + sipariş TEK atomik update ile yazılır; ondan önce kaynak düğüm (sipariş
+// veya ürün) transaction ile kilitlenir. Aynı işlem kimliği ikinci kez gelirse [done] yolunda kaydı
+// bulunur ve hiçbir şey yazılmaz. Yarıda kalan kilit 2 dk sonra devralınır (faturadaki stok durum
+// makinesiyle aynı kural): nihai update kilidi de sildiğinden duran kilit "uygulanmadı" demektir.
+const int _purchaseLockMs = 120000;
+
+bool _purchaseLocked(Map<dynamic, dynamic> m) {
+  final l = m['purchaseLock'];
+  if (l is! Map) return false;
+  final at = l['at'] is num ? (l['at'] as num).toInt() : 0;
+  return DateTime.now().millisecondsSinceEpoch - at < _purchaseLockMs;
+}
+
+class _PurchaseClaim {
+  _PurchaseClaim(this.ref, this.token, this.data, {required this.duplicate});
+  final DatabaseReference ref;
+  final String token;
+
+  /// Kilitlenen düğümün güncel kopyası.
+  final Map<dynamic, dynamic> data;
+  final bool duplicate;
+
+  Future<void> release() async {
+    try {
+      await ref.child('purchaseLock').runTransaction((cur) {
+        if (cur == null) return Transaction.success(null); // önbellek boş: sunucu değeriyle yeniden çalışır
+        return cur is Map && cur['token'] == token ? Transaction.success(null) : Transaction.abort();
+      }, applyLocally: false);
+    } catch (_) {}
+  }
+}
+
+Future<_PurchaseClaim> _claimPurchase(DatabaseReference ref, {required String done, required String missing}) async {
+  final token = ref.push().key ?? '${DateTime.now().microsecondsSinceEpoch}';
+  var busy = false, duplicate = false;
+  Map<dynamic, dynamic>? data;
+  await ref.runTransaction((cur) {
+    busy = duplicate = false;
+    data = null;
+    if (cur == null) return Transaction.success(null); // önbellek boş: sunucu değeriyle yeniden çalışır
+    final m = _deepCopy(cur) as Map<String, Object?>;
+    data = m;
+    final parts = done.split('/');
+    final group = m[parts.first];
+    if (group is Map && group[parts.last] != null) {
+      duplicate = true;
+      return Transaction.abort();
+    }
+    if (_purchaseLocked(m)) {
+      busy = true;
+      return Transaction.abort();
+    }
+    m['purchaseLock'] = {'token': token, 'at': DateTime.now().millisecondsSinceEpoch};
+    return Transaction.success(m);
+  }, applyLocally: false);
+  if (data == null) throw StateError(missing);
+  if (busy) throw StateError('This is already being processed. Wait a moment and check the result before trying again.');
+  return _PurchaseClaim(ref, token, data!, duplicate: duplicate);
+}
+
+/// Gider kaydı + denetim satırı (stokla aynı atomik update'e eklenir).
+Map<String, Object?> _purchaseExpense(DatabaseReference root, AppExpense e) => {
+      'expenses/${e.id}': e.toMap(),
+      'expenseLog/${root.child('expenseLog').push().key}': {
+        'action': 'create',
+        'expenseId': e.id,
+        'title': e.title,
+        'category': e.category,
+        'amount': e.amount,
+        'paidAmount': e.paidAmount,
+        'by': e.createdByName,
+        'byId': e.createdById,
+        'at': ServerValue.timestamp,
+      },
+    };
+
 class SupplierActions {
-  SupplierActions(this.rootPath);
+  SupplierActions(this.rootPath, {this.actor = const Actor('', '')});
   final String rootPath;
+  final Actor actor;
   String get mid => rootPath.split('/').length > 1 ? rootPath.split('/')[1] : '';
 
   DatabaseReference get _m => FirebaseDatabase.instance.ref(rootPath);
@@ -1511,12 +1694,72 @@ class SupplierActions {
     AccessGuard.require(Perms.suppliersEdit);
     _guard();
     await _root.child(id).update(data);
+    if (data.containsKey('openingBalance')) await _syncExpensePayments(id);
   }
 
+  /// Teslim alınıp envantere eklenmemiş kalem varken silinemez (kaynak kaybolurdu). Gider kayıtları
+  /// durur; tedarikçi artık olmadığından Expenses'tan yönetilebilir hale gelirler.
   Future<void> delete(String id) async {
     AccessGuard.require(Perms.suppliersDelete);
     _guard();
-    await _root.child(id).remove();
+    final s = await _load(id);
+    if (s != null) {
+      final inv = _asMap((await _m.child('inventory').get()).value) ?? const {};
+      final products = [for (final e in inv.entries) if (e.value is Map) AppProduct.fromMap(e.key.toString(), e.value as Map)];
+      final waiting = StockPlanner.receivedLines([s], products);
+      if (waiting.isNotEmpty) {
+        throw StateError('${waiting.length} received item(s) from this supplier are not in inventory yet. Add them from Inventory → Add product first.');
+      }
+    }
+    await _m.update(<String, Object?>{
+      'suppliers/$id': null,
+      if (s != null)
+        for (final o in s.orders)
+          for (final r in o.receipts)
+            if (r.expenseId.isNotEmpty) 'expenses/${r.expenseId}/supplierId': null,
+    });
+  }
+
+  Future<AppSupplier?> _load(String id) async {
+    final m = _asMap((await _root.child(id).get()).value);
+    return m == null ? null : AppSupplier.fromMap(id, m);
+  }
+
+  /// Tedarikçi ödemelerinin teslimat giderlerine yansıyan kısmı (yalnızca değişenler). Ödeme ikinci
+  /// bir gider değildir; mevcut giderin ödenen tutarını artırır.
+  Map<String, Object?> _expensePaymentUpdates(AppSupplier s) {
+    final paid = s.expenseAllocation;
+    final last = s.payments.isEmpty ? '' : s.payments.first.method.toLowerCase(); // 'Bank transfer' → bank
+    final method = expensePaymentMethods.firstWhere((k) => last.startsWith(k), orElse: () => '');
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final out = <String, Object?>{};
+    for (final o in s.orders) {
+      for (final r in o.receipts) {
+        final p = paid[r.id];
+        if (p == null || toCents(p) == toCents(r.expensePaid)) continue;
+        out['suppliers/${s.id}/orders/${o.id}/receipts/${r.id}/expensePaid'] = p;
+        out['expenses/${r.expenseId}/paidAmount'] = p;
+        out['expenses/${r.expenseId}/status'] = ExpenseStatus.derive(money2(r.billed), p);
+        out['expenses/${r.expenseId}/paidAt'] = p > 0 ? now : 0;
+        out['expenses/${r.expenseId}/method'] = p > 0 ? method : '';
+        out['expenses/${r.expenseId}/updatedAt'] = now;
+      }
+    }
+    return out;
+  }
+
+  /// Ödemeler ile giderleri eşitler; aynı anda başka bir ödeme/teslimat yazıldıysa fark kalmayana dek
+  /// yeniden okur. Asıl kayıt zaten yazılmıştır: hata olursa sonraki ödeme/teslimat düzeltir.
+  Future<void> _syncExpensePayments(String supplierId) async {
+    try {
+      for (var i = 0; i < 5; i++) {
+        final s = await _load(supplierId);
+        if (s == null) return;
+        final u = _expensePaymentUpdates(s);
+        if (u.isEmpty) return;
+        await _m.update(u);
+      }
+    } catch (_) {}
   }
 
   /// Satın alma siparişi: PO-0001 (merchants/{mid}/counters/purchaseOrders).
@@ -1573,21 +1816,28 @@ class SupplierActions {
       throw StateError('Use receive() to receive items so stock and payables stay in sync.');
     }
     final ref = _root.child(supplierId).child('orders').child(orderId);
-    final snap = await ref.get();
-    final m = _asMap(snap.value);
-    if (m == null) throw StateError('Order not found.');
-    final o = AppSupplierOrder.fromMap(orderId, m);
-    if (o.status == 'received') throw StateError('A fully received order cannot be changed.');
-    var next = status;
-    if ((status == 'placed' || status == 'shipped') && o.receivedQty > 0) next = 'partial';
-    await ref.update(<String, Object?>{
-      'status': next,
-      'statusChangedAt': ServerValue.timestamp,
-    });
+    String? error;
+    await ref.runTransaction((cur) {
+      error = 'Order not found.';
+      if (cur == null) return Transaction.success(null); // önbellek boş: sunucu değeriyle yeniden çalışır
+      error = null;
+      final m = _deepCopy(cur) as Map<String, Object?>;
+      final o = AppSupplierOrder.fromMap(orderId, m);
+      if (o.status == 'received') error = 'A fully received order cannot be changed.';
+      if (_purchaseLocked(m)) error = 'A delivery for ${o.number} is being recorded. Try again in a moment.';
+      if (error != null) return Transaction.abort();
+      m['status'] = (status == 'placed' || status == 'shipped') && o.receivedQty > 0 ? 'partial' : status;
+      m['statusChangedAt'] = DateTime.now().millisecondsSinceEpoch;
+      return Transaction.success(m);
+    }, applyLocally: false);
+    if (error != null) throw StateError(error!);
   }
 
   /// Teslim alma: seçilen kalemlerin miktarını PO'ya, stoğa, hareket kaydına ve tedarikçi borcuna
-  /// TEK atomik güncellemeyle işler. Kısmi teslimat desteklenir.
+  /// TEK atomik güncellemeyle işler; aynı update teslimatın giderini de (po_{orderId}_{receiptId})
+  /// oluşturur. Kısmi teslimat desteklenir.
+  /// [receiptId]: diyalog açılırken bir kez alınan kimlik. Aynı kimlikle ikinci çağrı (çift tıklama,
+  /// yeniden deneme) hiçbir şey yazmaz ve ilk sonucu döner.
   /// [qtyByItem]: kalem indeksi → bu teslimatta gelen miktar.
   /// [invoiceAmount]: tedarikçinin gerçek fatura tutarı (0 → teslim alınan malın PO değeri borca yazılır).
   Future<ReceiveResult> receive(
@@ -1595,6 +1845,7 @@ class SupplierActions {
       String orderId, {
         required Map<int, int> qtyByItem,
         required List<AppProduct> products,
+        String receiptId = '',
         String invoiceNo = '',
         double invoiceAmount = 0,
         String note = '',
@@ -1602,10 +1853,46 @@ class SupplierActions {
     AccessGuard.require(Perms.suppliersEdit);
     _guard();
     final orderRef = _root.child(supplierId).child('orders').child(orderId);
-    final snap = await orderRef.get();
-    final m = _asMap(snap.value);
-    if (m == null) throw StateError('Order not found.');
-    final o = AppSupplierOrder.fromMap(orderId, m);
+    final rid = receiptId.isNotEmpty ? receiptId : newReceiptId();
+    final claim = await _claimPurchase(orderRef, done: 'receipts/$rid', missing: 'Order not found.');
+    if (claim.duplicate) {
+      final o = AppSupplierOrder.fromMap(orderId, claim.data);
+      final r = o.receipts.firstWhere((x) => x.id == rid);
+      return ReceiveResult(
+        number: o.number,
+        status: o.status,
+        stockedLines: r.lines.where((l) => l.stocked).length,
+        unmatched: [for (final l in r.lines) if (!l.stocked) l.name],
+        billed: r.billed,
+        duplicate: true,
+      );
+    }
+    final ReceiveResult result;
+    try {
+      result = await _receive(supplierId, orderId, rid, claim.data,
+          qtyByItem: qtyByItem, products: products, invoiceNo: invoiceNo, invoiceAmount: invoiceAmount, note: note);
+    } catch (_) {
+      await claim.release();
+      rethrow;
+    }
+    await _syncExpensePayments(supplierId);
+    return result;
+  }
+
+  String newReceiptId() => _root.push().key ?? 'r${DateTime.now().microsecondsSinceEpoch}';
+
+  Future<ReceiveResult> _receive(
+    String supplierId,
+    String orderId,
+    String rid,
+    Map<dynamic, dynamic> data, {
+    required Map<int, int> qtyByItem,
+    required List<AppProduct> products,
+    required String invoiceNo,
+    required double invoiceAmount,
+    required String note,
+  }) async {
+    final o = AppSupplierOrder.fromMap(orderId, data);
     if (!o.isOpen) throw StateError('${o.number} is ${o.status} and cannot receive items.');
 
     final lines = <int, int>{};
@@ -1633,18 +1920,26 @@ class SupplierActions {
     final newStatus = allDone ? 'received' : 'partial';
 
     final base = 'suppliers/$supplierId/orders/$orderId';
-    final rid = orderRef.child('receipts').push().key ?? DateTime.now().millisecondsSinceEpoch.toString();
+    final supplierName = (await _root.child(supplierId).child('name').get()).value?.toString() ?? '';
+    final termsRaw = (await _root.child(supplierId).child('paymentTerms').get()).value;
+    final terms = termsRaw is num ? termsRaw.toInt() : 0;
     final updates = <String, Object?>{};
     final receiptLines = <Map<String, Object?>>[];
     var stocked = 0;
     final unmatched = <String>[];
 
+    final existing = <String, bool>{};
     final perProduct = <String, int>{};
     for (final e in lines.entries) {
       final it = o.items[e.key];
-      updates['$base/items/${e.key}/received'] = ServerValue.increment(e.value);
+      updates['$base/items/${e.key}/received'] = it.received + e.value;
 
-      final p = StockPlanner.matchProduct(it, products);
+      var p = StockPlanner.matchProduct(it, products);
+      // Liste açıkken silinmiş ürün için boş stok düğümü oluşturma; kalem eklenmeyi beklesin.
+      if (p != null && !(existing[p.id] ??= (await _m.child('inventory/${p.id}/name').get()).exists)) p = null;
+      // Eski kayıtta ürünü zaten olan kalemin önceki teslimatları elle stoklanmıştı (bkz. receivedLines).
+      final already = it.stockedDerived && p != null ? it.received : it.stocked;
+      updates['$base/items/${e.key}/stocked'] = already + (p != null ? e.value : 0);
       if (p != null) {
         perProduct[p.id] = (perProduct[p.id] ?? 0) + e.value;
         stocked++;
@@ -1658,19 +1953,23 @@ class SupplierActions {
         'stocked': p != null,
       });
     }
+    final amount = money2(billedDelta);
+    final expenseId = amount > 0 ? 'po_${orderId}_$rid' : '';
     // Aynı ürüne bağlı birden fazla kalem tek stok/hareket yazımında toplanır (yol çakışması olmasın).
     perProduct.forEach((pid, qty) {
-      final mk = FirebaseDatabase.instance.ref(rootPath).child('inventory').child(pid).child('movements').push().key ??
-          DateTime.now().millisecondsSinceEpoch.toString();
       final ib = 'inventory/$pid';
       updates['$ib/stock'] = ServerValue.increment(qty);
       updates['$ib/updatedAt'] = ServerValue.timestamp;
       updates['$ib/lastRestockedAt'] = ServerValue.timestamp;
-      updates['$ib/movements/$mk'] = <String, Object?>{
+      updates['$ib/movements/$rid'] = <String, Object?>{
         'type': 'in',
         'qty': qty,
         'note': 'Received ${o.number}${invoiceNo.isEmpty ? '' : ' · Inv $invoiceNo'}',
         'ref': o.number,
+        'supplierId': supplierId,
+        'orderId': orderId,
+        'receiptId': rid,
+        if (expenseId.isNotEmpty) 'expenseId': expenseId,
         'at': ServerValue.timestamp,
       };
     });
@@ -1687,7 +1986,41 @@ class SupplierActions {
       'value': value,
       'note': note,
       'lines': receiptLines,
+      if (expenseId.isNotEmpty) 'expenseId': expenseId,
     };
+    updates['$base/purchaseLock'] = null;
+
+    if (expenseId.isNotEmpty) {
+      final now = DateTime.now();
+      final approved = AccessGuard.can(Perms.expensesApprove);
+      final names = [for (final l in receiptLines) '${l['qty']} × ${l['name']}'].join(', ');
+      updates.addAll(_purchaseExpense(
+        _m,
+        AppExpense(
+          id: expenseId,
+          title: 'Stock purchase · ${o.number}',
+          category: ExpenseCategories.stockPurchases,
+          amount: amount,
+          paidAmount: 0,
+          date: now.millisecondsSinceEpoch,
+          payee: supplierName,
+          payeeType: 'supplier',
+          dueDate: DateTime(now.year, now.month, now.day + terms, 23, 59, 59).millisecondsSinceEpoch,
+          reference: invoiceNo.isEmpty ? o.number : '${o.number} · Inv $invoiceNo',
+          notes: note.isEmpty ? names : '$names\n$note',
+          createdById: actor.id,
+          createdByName: actor.name,
+          createdAt: now.millisecondsSinceEpoch,
+          updatedAt: now.millisecondsSinceEpoch,
+          approved: approved,
+          approvedByName: approved ? actor.name : '',
+          source: 'purchase',
+          supplierId: supplierId,
+          orderId: orderId,
+          receiptId: rid,
+        ),
+      ));
+    }
 
     await _m.update(updates);
     return ReceiveResult(
@@ -1720,7 +2053,7 @@ class SupplierActions {
       {required double amount, String method = 'Cash', String note = ''}) async {
     AccessGuard.require(Perms.suppliersEdit);
     _guard();
-    await _root.child(supplierId).child('payments').push().set(<String, Object?>{
+    await _writePayment(supplierId, _root.child(supplierId).child('payments').push().key ?? 'p${DateTime.now().microsecondsSinceEpoch}', <String, Object?>{
       'amount': amount,
       'method': method,
       'note': note,
@@ -1731,7 +2064,25 @@ class SupplierActions {
   Future<void> deletePayment(String supplierId, String paymentId) async {
     AccessGuard.require(Perms.suppliersDelete);
     _guard();
-    await _root.child(supplierId).child('payments').child(paymentId).remove();
+    await _writePayment(supplierId, paymentId, null);
+  }
+
+  /// Ödemeyi ve teslimat giderlerinin ödenen kısmını tek update ile yazar.
+  Future<void> _writePayment(String supplierId, String paymentId, Map<String, Object?>? payment) async {
+    final raw = _asMap((await _root.child(supplierId).get()).value);
+    if (raw == null) throw StateError('Supplier not found.');
+    final payments = _asMap(raw['payments']) ?? <dynamic, dynamic>{};
+    if (payment == null) {
+      payments.remove(paymentId);
+    } else {
+      payments[paymentId] = {...payment, 'createdAt': DateTime.now().millisecondsSinceEpoch};
+    }
+    raw['payments'] = payments;
+    await _m.update(<String, Object?>{
+      ..._expensePaymentUpdates(AppSupplier.fromMap(supplierId, raw)),
+      'suppliers/$supplierId/payments/$paymentId': payment,
+    });
+    await _syncExpensePayments(supplierId);
   }
 }
 
@@ -1787,20 +2138,28 @@ final inventoryProvider = StreamProvider<List<AppProduct>>((ref) {
 
 // 10b. Inventory işlemleri (yazma)
 final inventoryActionsProvider = Provider<InventoryActions>((ref) {
-  return InventoryActions(ref.watch(dataRootProvider));
+  return InventoryActions(ref.watch(dataRootProvider), actor: ref.watch(actorProvider));
 });
 
 class InventoryActions {
-  InventoryActions(this.rootPath);
+  InventoryActions(this.rootPath, {this.actor = const Actor('', '')});
   final String rootPath;
+  final Actor actor;
   String get mid => rootPath.split('/').length > 1 ? rootPath.split('/')[1] : '';
 
-  DatabaseReference get _root => FirebaseDatabase.instance.ref(rootPath).child('inventory');
+  DatabaseReference get _m => FirebaseDatabase.instance.ref(rootPath);
+  DatabaseReference get _root => _m.child('inventory');
+
+  /// Form açılırken bir kez alınan işlem kimliği (çift gönderim ikinci kayıt üretmez).
+  String newOpId() => _root.push().key ?? 'op${DateTime.now().microsecondsSinceEpoch}';
 
   void _guard() {
     if (mid.isEmpty) throw StateError('No merchant session');
   }
 
+  /// Ürün oluşturur. Gider OLUŞTURMAZ.
+  /// [from]: teslim alınmış sipariş kaleminden ekleme. [stock] kadarı siparişten düşülür, ürün
+  /// siparişe bağlanır; satın alma gideri teslim alırken yazıldığından burada tekrar yazılmaz.
   Future<String> create({
     required String name,
     String sku = '',
@@ -1820,11 +2179,13 @@ class InventoryActions {
     List<String> compatible = const [],
     String notes = '',
     bool active = true,
+    AppReceivedLine? from,
+    String opId = '',
   }) async {
     AccessGuard.require(Perms.inventoryCreate);
     _guard();
-    final node = _root.push();
-    final id = node.key ?? '';
+    final id = opId.isNotEmpty ? opId : newOpId();
+    final node = _root.child(id);
     final mv = node.child('movements').push().key ?? 'm0';
 
     final data = <String, Object?>{
@@ -1850,6 +2211,12 @@ class InventoryActions {
       'updatedAt': ServerValue.timestamp,
       'lastRestockedAt': stock > 0 ? ServerValue.timestamp : 0,
     };
+    if (from != null) {
+      await _import(from, qty: stock, opId: id, productId: id, sku: sku, build: (mv) => {
+            'inventory/$id': <String, Object?>{...data, 'movements': <String, Object?>{id: mv}},
+          });
+      return id;
+    }
     if (stock > 0) {
       data['movements'] = <String, Object?>{
         mv: <String, Object?>{
@@ -1865,6 +2232,145 @@ class InventoryActions {
     return id;
   }
 
+  /// Teslim alınmış kalemi mevcut ürünün stoğuna ekler (gider teslim alırken yazılmıştı).
+  Future<void> addReceived(AppReceivedLine from, AppProduct p, {int? qty, String opId = ''}) async {
+    AccessGuard.require(Perms.inventoryEdit);
+    _guard();
+    if (!(await _root.child('${p.id}/name').get()).exists) throw StateError('Product not found.');
+    final q = qty ?? from.qty;
+    final id = opId.isNotEmpty ? opId : newOpId();
+    await _import(from, qty: q.toDouble(), opId: id, productId: p.id, sku: p.sku, build: (mv) => {
+          'inventory/${p.id}/stock': ServerValue.increment(q),
+          'inventory/${p.id}/updatedAt': ServerValue.timestamp,
+          'inventory/${p.id}/lastRestockedAt': ServerValue.timestamp,
+          'inventory/${p.id}/movements/$id': mv,
+        });
+  }
+
+  /// Sipariş kalemi → envanter: ürün/stok + hareket + siparişteki "envantere eklendi" miktarı tek
+  /// atomik update. Sipariş kilitli okunduğu için aynı miktar iki kez eklenemez.
+  Future<void> _import(
+    AppReceivedLine from, {
+    required double qty,
+    required String opId,
+    required String productId,
+    required String sku,
+    required Map<String, Object?> Function(Map<String, Object?> movement) build,
+  }) async {
+    final base = 'suppliers/${from.supplier.id}/orders/${from.order.id}';
+    final claim = await _claimPurchase(_m.child(base), done: 'imports/$opId', missing: 'Order not found.');
+    if (claim.duplicate) return;
+    try {
+      final o = AppSupplierOrder.fromMap(from.order.id, claim.data);
+      if (from.index >= o.items.length) throw StateError('Invalid order line.');
+      final it = o.items[from.index];
+      final n = qty.round();
+      if (n < 1 || n != qty) throw StateError('Enter a whole quantity of at least 1.');
+      if (n > it.awaitingStock || it.productId != from.item.productId) {
+        throw StateError(it.awaitingStock <= 0 || it.productId != from.item.productId
+            ? '${it.name} was already added to inventory.'
+            : '${it.name}: only ${it.awaitingStock} received and not yet in inventory.');
+      }
+      await _m.update(<String, Object?>{
+        ...build(<String, Object?>{
+          'type': 'in',
+          'qty': n,
+          'note': 'Received ${o.number}',
+          'ref': o.number,
+          'supplierId': from.supplier.id,
+          'orderId': o.id,
+          'orderItem': from.index,
+          'at': ServerValue.timestamp,
+        }),
+        '$base/items/${from.index}/stocked': it.stocked + n,
+        '$base/items/${from.index}/productId': productId,
+        '$base/items/${from.index}/sku': sku,
+        '$base/imports/$opId': <String, Object?>{
+          'item': from.index,
+          'qty': n,
+          'productId': productId,
+          'by': actor.name,
+          'at': ServerValue.timestamp,
+        },
+        '$base/purchaseLock': null,
+      });
+    } catch (_) {
+      await claim.release();
+      rethrow;
+    }
+  }
+
+  /// Siparişsiz satın alma (doğrudan stok girişi): stok + hareket + gider tek atomik update.
+  /// Aynı [opId] ikinci kez gelirse hiçbir şey yazılmaz (false döner). Sayım, düzeltme, hasar ve
+  /// iade [adjust] ile yapılır ve gider oluşturmaz.
+  Future<bool> receivePurchase(
+    AppProduct p, {
+    required double qty,
+    required double unitCost,
+    required String opId,
+    bool paid = false,
+    String method = '',
+    String note = '',
+    String reference = '',
+  }) async {
+    AccessGuard.require(Perms.inventoryEdit);
+    _guard();
+    final amount = money2(qty * unitCost);
+    if (qty <= 0) throw ArgumentError('Enter a quantity greater than zero.');
+    if (amount <= 0) throw ArgumentError('Enter the unit purchase cost.');
+    final claim = await _claimPurchase(_root.child(p.id), done: 'movements/$opId', missing: 'Product not found.');
+    if (claim.duplicate) return false;
+    try {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final approved = AccessGuard.can(Perms.expensesApprove);
+      final expenseId = 'pur_$opId';
+      final base = 'inventory/${p.id}';
+      await _m.update(<String, Object?>{
+        '$base/stock': ServerValue.increment(qty),
+        '$base/updatedAt': ServerValue.timestamp,
+        '$base/lastRestockedAt': ServerValue.timestamp,
+        '$base/movements/$opId': <String, Object?>{
+          'type': 'in',
+          'qty': qty,
+          'note': note,
+          'ref': reference,
+          'expenseId': expenseId,
+          'at': ServerValue.timestamp,
+        },
+        '$base/purchaseLock': null,
+        ..._purchaseExpense(
+          _m,
+          AppExpense(
+            id: expenseId,
+            title: 'Stock purchase · ${p.name}',
+            category: ExpenseCategories.stockPurchases,
+            amount: amount,
+            paidAmount: paid ? amount : 0,
+            date: now,
+            method: paid ? method : '',
+            payee: p.supplierName,
+            payeeType: p.supplierName.isEmpty ? '' : 'supplier',
+            paidAt: paid ? now : 0,
+            reference: reference,
+            notes: note,
+            createdById: actor.id,
+            createdByName: actor.name,
+            createdAt: now,
+            updatedAt: now,
+            approved: approved,
+            approvedByName: approved ? actor.name : '',
+            source: 'purchase',
+            productId: p.id,
+          ),
+        ),
+      });
+      return true;
+    } catch (_) {
+      await claim.release();
+      rethrow;
+    }
+  }
+
   /// Serbest alan güncelleme (stok HARİÇ — stok için adjust kullan).
   Future<void> update(String id, Map<String, Object?> data) async {
     AccessGuard.require(Perms.inventoryEdit);
@@ -1878,30 +2384,39 @@ class InventoryActions {
   /// Stok hareketi. delta işaretlidir (+ artış, - azalış).
   /// type: in | out | damaged | return | count
   /// İş emrinden parça düşmek için: adjust(product, -qty, type: 'out', reference: 'JO-0001')
+  /// Gider OLUŞTURMAZ. [opId] verilirse aynı kimlikle ikinci çağrı hiçbir şey yazmaz.
   Future<void> adjust(
       AppProduct p,
       double delta, {
         required String type,
         String note = '',
         String reference = '',
+        String opId = '',
       }) async {
     AccessGuard.require(Perms.inventoryEdit);
     _guard();
     if (delta == 0) return;
-    final k = _root.child(p.id).child('movements').push().key ??
-        DateTime.now().millisecondsSinceEpoch.toString();
-    await _root.child(p.id).update(<String, Object?>{
-      'stock': ServerValue.increment(delta),
-      'updatedAt': ServerValue.timestamp,
-      if (delta > 0 && type == 'in') 'lastRestockedAt': ServerValue.timestamp,
-      'movements/$k': <String, Object?>{
-        'type': type,
-        'qty': delta,
-        'note': note,
-        'ref': reference,
-        'at': ServerValue.timestamp,
-      },
-    });
+    final k = opId.isNotEmpty ? opId : newOpId();
+    final claim = opId.isEmpty ? null : await _claimPurchase(_root.child(p.id), done: 'movements/$opId', missing: 'Product not found.');
+    if (claim != null && claim.duplicate) return;
+    try {
+      await _root.child(p.id).update(<String, Object?>{
+        if (claim != null) 'purchaseLock': null,
+        'stock': ServerValue.increment(delta),
+        'updatedAt': ServerValue.timestamp,
+        if (delta > 0 && type == 'in') 'lastRestockedAt': ServerValue.timestamp,
+        'movements/$k': <String, Object?>{
+          'type': type,
+          'qty': delta,
+          'note': note,
+          'ref': reference,
+          'at': ServerValue.timestamp,
+        },
+      });
+    } catch (_) {
+      await claim?.release();
+      rethrow;
+    }
   }
 
   Future<void> delete(String id) async {

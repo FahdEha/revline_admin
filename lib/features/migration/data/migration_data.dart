@@ -149,7 +149,7 @@ Future<LoadedData> loadCurrentData(WidgetRef ref) async {
   }
 
   final r = await Future.wait<Object>([
-    get(customersProvider),
+    get(allCustomersProvider),
     get(vehiclesProvider),
     get(appointmentsProvider),
     get(liveJobsProvider),

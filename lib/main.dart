@@ -1,25 +1,23 @@
-import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
-import 'app.dart';
-import 'core/i18n/i18n.dart';
-import 'firebase_options.dart';
+import 'core/entry_point.dart';
+import 'console_main.dart' deferred as console;
+import 'features/marketing/marketing_main.dart' deferred as marketing;
 
+/// One web build, two experiences:
+///   /          the public website   (lib/features/marketing)
+///   /console   REVLINE Admin        (lib/console_main.dart)
+///
+/// Each side loads on demand, so website visitors never download or start
+/// Admin or Firebase, and Admin never downloads the website.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await I18n.init();
 
-  try {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
-
-    debugPrint('Firebase initialized successfully.');
-  } catch (e, stackTrace) {
-    debugPrint('Firebase initialization failed: $e');
-    debugPrintStack(stackTrace: stackTrace);
-    rethrow;
+  if (opensConsole(Uri.base)) {
+    await console.loadLibrary();
+    await console.startConsole();
+  } else {
+    await marketing.loadLibrary();
+    marketing.startMarketing();
   }
-
-  runApp(const RevlineApp());
 }

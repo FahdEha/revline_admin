@@ -25,14 +25,20 @@ import 'checkout_kit.dart';
 
 /// Session id carried back by XPay's redirect (`?xpay_session=…` before the hash).
 abstract final class XPayReturn {
-  static bool _consumed = false;
+  static String? _pending;
+
+  /// Keeps the session id from the address the app was opened with. The router
+  /// calls this before its first navigation, which rewrites the address: a
+  /// signed-out customer goes through login first and would lose the id.
+  static void capture() {
+    final sid = Uri.base.queryParameters['xpay_session'];
+    if (sid != null && sid.startsWith('cs_')) _pending = sid;
+  }
 
   /// Returns the pending session id once per page load (null afterwards).
   static String? takePending() {
-    if (_consumed) return null;
-    final sid = Uri.base.queryParameters['xpay_session'];
-    if (sid == null || !sid.startsWith('cs_')) return null;
-    _consumed = true;
+    final sid = _pending;
+    _pending = null;
     return sid;
   }
 
@@ -83,9 +89,14 @@ class _XPayPaymentResultPageState extends ConsumerState<XPayPaymentResultPage> {
 
   Future<void> _poll() async {
     _timer?.cancel();
-    final api = ref.read(billingApiProvider);
-    if (_sid.isEmpty || api == null) {
-      setState(() => _error = BillingException(_sid.isEmpty ? 'checkout_not_found' : 'payments_not_configured'));
+    if (_sid.isEmpty) {
+      setState(() => _error = const BillingException('checkout_not_found'));
+      return;
+    }
+    final api = await waitForBillingApi(ProviderScope.containerOf(context, listen: false));
+    if (!mounted) return;
+    if (api == null) {
+      setState(() => _error = const BillingException('payments_not_configured'));
       return;
     }
     try {

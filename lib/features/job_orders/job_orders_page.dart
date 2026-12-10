@@ -17,6 +17,8 @@ import '../../shared/widgets/glow_badge.dart';
 import '../../shared/widgets/kit.dart';
 import '../../shared/widgets/toast.dart';
 import '../invoices/job_invoice_flow.dart';
+import '../scanner/barcode_scanner.dart';
+import '../scanner/product_action_wizard.dart' show handleScannedBarcode, ScanContext;
 import '../../core/i18n/i18n.dart';
 
 // ───────────────────────── Visual Palette & Tokens ─────────────────────────
@@ -1794,6 +1796,29 @@ class _DetailDialogState extends ConsumerState<_DetailDialog> {
     }, title: 'Part added', message: '${j.code} · $name ×$qty');
   }
 
+  /// Barkod okutuldu: Product Action Wizard bu iş emri bağlamında açılır.
+  void _onScan(String code) {
+    final j = _last;
+    if (j == null) return;
+    handleScannedBarcode(context, ref, code, ScanContext.jobOrderDetail(job: j, onAddToJob: _addScannedPart));
+  }
+
+  /// Sihirbazdan onaylanan ürün: MEVCUT "Add Part from Inventory" alanları doldurulur ve MEVCUT
+  /// [_addPart] çağrılır (aynı stok kontrolü, aynı tek atomik addPartWithStock — ikinci bir stok
+  /// düşüm yolu yoktur).
+  Future<void> _addScannedPart(AppProduct p, int qty, double unitPrice) async {
+    final j = _last;
+    if (j == null || !mounted) return;
+    setState(() {
+      _selectedInventoryProduct = p;
+      _partSearchC.text = p.name;
+      _partName.text = p.name;
+      _partQty.text = '$qty';
+      _partPrice.text = unitPrice > 0 ? _num(unitPrice) : '';
+    });
+    await _addPart(j);
+  }
+
   Future<void> _requestApproval(AppJobOrder j) async {
     final name = _apName.text.trim();
     final price = _parseD(_apPrice.text);
@@ -1892,7 +1917,10 @@ class _DetailDialogState extends ConsumerState<_DetailDialog> {
     final closed = _isClosed(j);
     final techs = <String>{...list.map((e) => e.technician)}.where((t) => t.trim().isNotEmpty).take(8).toList();
 
-    return _DialogShell(
+    return BarcodeScanScope(
+      captureWhileTyping: true,
+      onScan: _onScan,
+      child: _DialogShell(
       maxWidth: 920,
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -2020,6 +2048,7 @@ class _DetailDialogState extends ConsumerState<_DetailDialog> {
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -2125,7 +2154,7 @@ class _DetailDialogState extends ConsumerState<_DetailDialog> {
                   controller: _techC,
                   hint: 'Assign technician',
                   icon: CupertinoIcons.person,
-                  onSubmitted: (_) => _saveTech(j),
+                  onSubmitted: (_) => BarcodeScanner.suppressSubmit ? null : _saveTech(j),
                 ),
               ),
               const SizedBox(width: 8),
@@ -2204,7 +2233,7 @@ class _DetailDialogState extends ConsumerState<_DetailDialog> {
           Row(
             children: [
               Expanded(
-                child: _Field(controller: _taskC, hint: 'Add a task', icon: CupertinoIcons.add, onSubmitted: (_) => _addTask(j)),
+                child: _Field(controller: _taskC, hint: 'Add a task', icon: CupertinoIcons.add, onSubmitted: (_) => BarcodeScanner.suppressSubmit ? null : _addTask(j)),
               ),
               const SizedBox(width: 8),
               _Btn(label: 'Add', onTap: () => _addTask(j)),
@@ -2329,7 +2358,7 @@ class _DetailDialogState extends ConsumerState<_DetailDialog> {
                   hint: '% off',
                   keyboard: TextInputType.number,
                   formatters: [FilteringTextInputFormatter.digitsOnly],
-                  onSubmitted: (_) => _requestApproval(j),
+                  onSubmitted: (_) => BarcodeScanner.suppressSubmit ? null : _requestApproval(j),
                 ),
               ),
               const SizedBox(width: 6),
@@ -2515,7 +2544,7 @@ class _DetailDialogState extends ConsumerState<_DetailDialog> {
           const SizedBox(height: 8),
           Row(
             children: [
-              Expanded(flex: 5, child: _Field(controller: _partName, hint: 'Part name', onSubmitted: (_) => _addPart(j))),
+              Expanded(flex: 5, child: _Field(controller: _partName, hint: 'Part name', onSubmitted: (_) => BarcodeScanner.suppressSubmit ? null : _addPart(j))),
               const SizedBox(width: 6),
               SizedBox(
                 width: 50,
@@ -2534,7 +2563,7 @@ class _DetailDialogState extends ConsumerState<_DetailDialog> {
                   hint: 'Price',
                   keyboard: const TextInputType.numberWithOptions(decimal: true),
                   formatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
-                  onSubmitted: (_) => _addPart(j),
+                  onSubmitted: (_) => BarcodeScanner.suppressSubmit ? null : _addPart(j),
                 ),
               ),
               const SizedBox(width: 6),
@@ -2563,7 +2592,7 @@ class _DetailDialogState extends ConsumerState<_DetailDialog> {
                   prefix: 'EGP  ',
                   keyboard: const TextInputType.numberWithOptions(decimal: true),
                   formatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
-                  onSubmitted: (_) => _saveLabor(j),
+                  onSubmitted: (_) => BarcodeScanner.suppressSubmit ? null : _saveLabor(j),
                 ),
               ),
               const SizedBox(width: 8),

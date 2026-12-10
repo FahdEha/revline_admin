@@ -274,6 +274,12 @@ class ExpenseActions {
     if (mid.isEmpty) throw StateError('No merchant session');
   }
 
+  /// Başka modülden gelen giderler yalnızca o modülden değişir.
+  void _assertManual(AppExpense e) {
+    if (e.isStaffLinked) throw PermissionDeniedException('This expense is managed from the Staff module.');
+    if (e.isOrderLinked) throw PermissionDeniedException('This expense is managed from the Suppliers module.');
+  }
+
   /// Yeni gider için kimlik (diyalog açılırken bir kez alınır → çift kaydı engelleyen anahtar).
   String newId() => FirebaseDatabase.instance.ref('$root/expenses').push().key ?? 'e${_now()}';
 
@@ -333,7 +339,7 @@ class ExpenseActions {
   Future<void> update(AppExpense before, AppExpense after) async {
     _session();
     AccessGuard.require(Perms.expensesEdit);
-    if (before.isStaffLinked) throw PermissionDeniedException('This expense is managed from the Staff module.');
+    _assertManual(before);
     if (after.amount <= 0) throw ArgumentError('Amount must be positive');
     final paid = money2(after.paidAmount.clamp(0, after.amount));
     await FirebaseDatabase.instance.ref('$root/expenses/${before.id}').update({
@@ -360,7 +366,7 @@ class ExpenseActions {
   Future<bool> recordPayment(AppExpense e, {double? amount, String method = ''}) async {
     _session();
     AccessGuard.require(Perms.expensesEdit);
-    if (e.isStaffLinked) throw PermissionDeniedException('This expense is managed from the Staff module.');
+    _assertManual(e);
     final now = _now();
     var applied = 0;
     final res = await FirebaseDatabase.instance.ref('$root/expenses/${e.id}').runTransaction((cur) {
@@ -404,7 +410,7 @@ class ExpenseActions {
   Future<void> delete(AppExpense e) async {
     _session();
     AccessGuard.require(Perms.expensesDelete);
-    if (e.isStaffLinked) throw PermissionDeniedException('This expense is managed from the Staff module.');
+    _assertManual(e);
     await _log('delete', e.id, e);
     await _db.child('$root/expenses/${e.id}').remove();
   }

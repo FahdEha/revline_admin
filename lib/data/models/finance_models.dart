@@ -92,6 +92,9 @@ abstract final class ExpenseCategories {
   static const staffAdjustments = 'staff_adjustments';
   static const other = 'other';
 
+  /// Stok alımı: teslim alma / satın alma sırasında otomatik yazılır (elle seçilmez).
+  static const stockPurchases = 'stock_purchases';
+
   static const List<ExpenseCategory> all = [
     ExpenseCategory(salaries, 'Salaries', staff: true, group: 'staff'),
     ExpenseCategory(staffBonuses, 'Staff Bonuses & Rewards', staff: true, group: 'staff'),
@@ -112,6 +115,7 @@ abstract final class ExpenseCategories {
     ExpenseCategory('bank_fees', 'Bank & Payment Fees', group: 'finance'),
     ExpenseCategory('suppliers', 'Supplier Payments', group: 'supplier'),
     ExpenseCategory(other, 'Other Expenses', group: 'other'),
+    ExpenseCategory(stockPurchases, 'Stock Purchases', group: 'supplier'),
   ];
 
   static final Map<String, ExpenseCategory> _byKey = {for (final c in all) c.key: c};
@@ -120,7 +124,7 @@ abstract final class ExpenseCategories {
   static ExpenseCategory of(String key) => _byKey[key] ?? _byKey[other]!;
   static bool isKnown(String key) => _byKey.containsKey(key);
   static bool isStaff(String key) => _byKey[key]?.staff ?? false;
-  static List<ExpenseCategory> get manualChoices => all;
+  static List<ExpenseCategory> get manualChoices => [for (final c in all) if (c.key != stockPurchases) c];
 }
 
 // ───────────────────────────── Expense ─────────────────────────────
@@ -166,6 +170,10 @@ class AppExpense {
     this.source = 'manual',
     this.staffId = '',
     this.staffTxId = '',
+    this.supplierId = '',
+    this.orderId = '',
+    this.receiptId = '',
+    this.productId = '',
     this.isVoid = false,
     this.branchKey = '',
   });
@@ -196,15 +204,26 @@ class AppExpense {
   final String approvedByName;
 
   /// manual | staff (personel hareketine bağlı; yalnızca Staff modülünden değiştirilir)
+  /// | purchase (stok alımı: teslim alma veya siparişsiz satın alma sırasında otomatik yazılır)
   final String source;
   final String staffId;
   final String staffTxId;
+
+  /// Satın alma kaynağı: suppliers/{supplierId}/orders/{orderId}/receipts/{receiptId}.
+  /// Siparişsiz alımda yalnızca [productId] doludur (inventory/{productId}/movements altında).
+  final String supplierId;
+  final String orderId;
+  final String receiptId;
+  final String productId;
   final bool isVoid;
 
   /// Hangi veri kökünden okunduğu (çoklu şube raporu için; RTDB'ye yazılmaz).
   final String branchKey;
 
   bool get isStaffLinked => source == 'staff' && staffTxId.isNotEmpty;
+
+  /// Tedarikçi teslimatına bağlı: tutar teslimattan, ödenen kısım tedarikçi ödemelerinden gelir.
+  bool get isOrderLinked => source == 'purchase' && orderId.isNotEmpty && supplierId.isNotEmpty;
   String get status => ExpenseStatus.derive(amount, paidAmount);
   double get outstanding => fromCents(math0(toCents(amount) - toCents(paidAmount)));
   bool get isOverdue => !isVoid && status != ExpenseStatus.paid && dueDate > 0 && dueDate < DateTime.now().millisecondsSinceEpoch;
@@ -245,6 +264,10 @@ class AppExpense {
       source: _s(m['source']).isEmpty ? 'manual' : _s(m['source']),
       staffId: _s(m['staffId']),
       staffTxId: _s(m['staffTxId']),
+      supplierId: _s(m['supplierId']),
+      orderId: _s(m['orderId']),
+      receiptId: _s(m['receiptId']),
+      productId: _s(m['productId']),
       isVoid: m['void'] == true,
       branchKey: branchKey,
     );
@@ -274,6 +297,10 @@ class AppExpense {
         'source': source,
         'staffId': staffId,
         'staffTxId': staffTxId,
+        if (supplierId.isNotEmpty) 'supplierId': supplierId,
+        if (orderId.isNotEmpty) 'orderId': orderId,
+        if (receiptId.isNotEmpty) 'receiptId': receiptId,
+        if (productId.isNotEmpty) 'productId': productId,
         'void': isVoid,
       };
 }

@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0"
 
 echo ==========================================
-echo        REVLINE ADMIN DEPLOY
+echo    REVLINE WEBSITE + ADMIN DEPLOY
  echo ==========================================
 
 where flutter >nul 2>nul
@@ -22,11 +22,9 @@ if errorlevel 1 (
   exit /b 1
 )
 
-if not exist "hosting_bundle\console" mkdir "hosting_bundle\console"
-
 echo.
-echo [1/3] Building Flutter Web release for /console/...
-flutter build web --release --base-href /console/
+echo [1/2] Building the website and Admin into build\web...
+flutter build web --release --no-web-resources-cdn
 if errorlevel 1 (
   echo BUILD FAILED. Nothing was deployed.
   pause
@@ -34,16 +32,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo [2/3] Copying build files to hosting_bundle\console...
-robocopy "build\web" "hosting_bundle\console" /E /PURGE
-if errorlevel 8 (
-  echo COPY FAILED. Nothing was deployed.
-  pause
-  exit /b 1
-)
-
-echo.
-echo [3/3] Deploying REVLINE Hosting target...
+echo [2/2] Deploying REVLINE Hosting target...
 firebase deploy --only hosting:revline
 if errorlevel 1 (
   echo DEPLOY FAILED.
@@ -52,9 +41,9 @@ if errorlevel 1 (
 )
 
 echo.
-echo SUCCESS! REVLINE Admin updated.
-echo Landing page remains in hosting_bundle root.
-echo https://revline.web.app/console/
+echo SUCCESS! REVLINE updated.
+echo Website: https://revline.web.app/
+echo Admin:   https://revline.web.app/console/
 echo.
 pause
 endlocal

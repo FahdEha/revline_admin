@@ -9,6 +9,8 @@ analyzer:
     - build/**
     - web/**
     - android/**
+    - stage/**
+    - revline_introduction/**
 
 linter:
   rules:
